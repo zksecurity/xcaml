@@ -458,40 +458,40 @@
       <div class="container">
         <div class="sec-head">
           <div class="sec-eyebrow">Batteries-Included Stdlib · Written in XCaml</div>
-          <h2>30 cohesive <code>std::*</code> modules — Go-style practicality, written in XCaml itself</h2>
-          <p class="sec-desc">XCaml's entire standard library lives in <code>xcaml/stdlib/*.xc</code> and compiles with <code>xcamlc</code> into native code — including FIPS 180-4 SHA-256/HMAC, CRC-32/FNV-1a, HTTP/1.1 client &amp; server, URL, JSON, CSV, Regex, Hex/Base64, CLI flags, <code>fmt::sprintf</code>, structured logging, and multicore domains.</p>
+          <h2>39 cohesive <code>std::*</code> modules — Go-style practicality, written in XCaml itself</h2>
+          <p class="sec-desc">XCaml's entire standard library lives in <code>xcaml/stdlib/*.xc</code> and compiles with <code>xcamlc</code> into native code — including AES-GCM, ChaCha20-Poly1305, SHA-256/HKDF/PBKDF2, DEFLATE/GZIP/ZLIB, TAR &amp; ZIP archives, HTTP/1.1 client &amp; server, JSON, CSV, Regex, UTF-8/HTML/templates, multicore channels &amp; contexts, CLI flags, and structured logging.</p>
         </div>
 
         <div class="cards-3" style="margin-bottom: 24px;">
           <div class="card">
-            <span class="card-badge">std::crypto · std::hash · std::bytes</span>
-            <h3>Crypto, Hashing &amp; Binary</h3>
-            <p>Pure-XCaml FIPS 180-4 <code>sha256_hex</code>, RFC 2104 <code>hmac_sha256_hex</code>, <code>uuid_v4</code>, IEEE <code>crc32_ieee</code>, FNV-1a, Adler-32, and BE/LE binary codecs.</p>
+            <span class="card-badge">std::aes · std::chacha · std::crypto · std::hash</span>
+            <h3>Modern Crypto &amp; Hashing</h3>
+            <p>Pure-XCaml FIPS 197 AES-GCM, RFC 8439 ChaCha20-Poly1305, SHA-256, HMAC, HKDF, PBKDF2, <code>uuid_v4</code>, CRC-32, FNV-1a, and Adler-32.</p>
           </div>
           <div class="card">
-            <span class="card-badge">std::http · std::url · std::net</span>
-            <h3>Web &amp; Networking</h3>
-            <p>HTTP/1.1 client &amp; server (<code>http::get</code>, <code>http::post</code>, <code>http::serve_once</code>), RFC 3986 URL &amp; query parsing, plus raw TCP sockets.</p>
+            <span class="card-badge">std::compress · std::archive · std::bytes</span>
+            <h3>Compression &amp; Archives</h3>
+            <p>RFC 1951 DEFLATE (LZ77 + fixed/dynamic Huffman), GZIP, ZLIB, POSIX ustar TAR, DEFLATE ZIP, and big/little-endian binary codecs.</p>
           </div>
           <div class="card">
-            <span class="card-badge">std::json · std::csv · std::regex · std::encoding</span>
-            <h3>Parsing &amp; Wire Formats</h3>
-            <p>Pure-XCaml JSON &amp; RFC 4180 CSV parsers/serializers, regular expression engine (<code>regex::compile</code>, <code>find_all</code>, <code>replace_all</code>), Hex &amp; Base64.</p>
+            <span class="card-badge">std::http · std::url · std::net · std::html · std::template</span>
+            <h3>Web, Networking &amp; Templates</h3>
+            <p>HTTP/1.1 client &amp; server, RFC 3986 URLs, raw TCP sockets, HTML entity escaping, and Go-style auto-escaping templates.</p>
           </div>
           <div class="card">
-            <span class="card-badge">std::flag · std::fmt · std::log</span>
-            <h3>CLI, Formatting &amp; Logging</h3>
-            <p>Go-style CLI flags (<code>flag::parse</code>), <code>fmt::sprintf</code> (<code>%s</code>, <code>%d</code>, <code>%x</code>, <code>%q</code>), and structured key-value logging (<code>log::info</code>, <code>log_fields</code>).</p>
+            <span class="card-badge">std::json · std::csv · std::regex · std::utf8 · std::encoding</span>
+            <h3>Parsing, Text &amp; Unicode</h3>
+            <p>Pure-XCaml JSON &amp; RFC 4180 CSV parsers, regex engine, strict RFC 3629 UTF-8 codecs, Hex, and Base64.</p>
           </div>
           <div class="card">
-            <span class="card-badge">std::fs · std::path · std::env · std::process · std::time</span>
-            <h3>Filesystem &amp; OS Systems</h3>
-            <p>Typed <code>Result</code> file I/O, POSIX path normalization, subprocess stdout capture (<code>process::capture</code>), environment variables, and monotonic clocks.</p>
+            <span class="card-badge">std::sync · std::chan · std::context</span>
+            <h3>Multicore Channels &amp; Contexts</h3>
+            <p>OCaml 5.5 OS-thread <code>Domain</code>s, Go-style buffered &amp; rendezvous channels (<code>chan::make</code>), and cancellable/timeout contexts.</p>
           </div>
           <div class="card">
-            <span class="card-badge">std::sync · std::sort · std::rand · std::list · std::collections</span>
-            <h3>Multicore, Sorting &amp; Data</h3>
-            <p>OCaml 5.5 OS-thread <code>Domain</code>s, <code>Atomic</code>, <code>Mutex</code>, binary search &amp; sorting, SplitMix64/XorShift64* PRNG, <code>HashMap</code>, and functional lists.</p>
+            <span class="card-badge">std::flag · std::fmt · std::log · std::fs · std::process · std::sort</span>
+            <h3>CLI, OS &amp; Everyday Batteries</h3>
+            <p>Go-style CLI flags, <code>fmt::sprintf</code>, structured logging, typed <code>Result</code> file I/O, subprocess capture, binary search, and PRNG.</p>
           </div>
         </div>
 

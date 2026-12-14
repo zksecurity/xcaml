@@ -31,7 +31,7 @@ CORE_MODULES := \
 
 CORE_CMXS := $(addprefix $(SRC_BUILD)/,$(addsuffix .cmx,$(CORE_MODULES)))
 
-# Standard library modules written in XCaml (in dependency order — 30 modules)
+# Standard library modules written in XCaml (in dependency order — 39 modules)
 STD_MODULES := \
 	option \
 	result \
@@ -44,11 +44,18 @@ STD_MODULES := \
 	path \
 	encoding \
 	crypto \
+	aes \
+	chacha \
+	compress \
+	archive \
 	rand \
 	json \
 	csv \
 	regex \
 	url \
+	utf8 \
+	html \
+	template \
 	io \
 	fs \
 	env \
@@ -62,6 +69,8 @@ STD_MODULES := \
 	log \
 	sort \
 	sync \
+	chan \
+	context \
 	testing
 
 STD_CMXS := $(addprefix $(RUNTIME_BUILD)/xc_std__,$(addsuffix .cmx,$(STD_MODULES)))
@@ -104,7 +113,7 @@ $(BIN_BUILD)/xcamlc: $(CORE_CMXS) $(SRC_BUILD)/xcamlc_main.cmx | $(BIN_BUILD)
 $(BIN_BUILD)/xcamlup: $(SRC_BUILD)/xcamlup_main.cmx | $(BIN_BUILD)
 	$(OCAMLOPT) $(OCAMLFLAGS) -o $@ $(UNIX_DIR)/unix.cmxa $(SRC_BUILD)/xcamlup_main.cmx
 
-# Compile all 30 XCaml stdlib modules using our own xcamlc and pack into xcaml_std.cmxa
+# Compile all 39 XCaml stdlib modules using our own xcamlc and pack into xcaml_std.cmxa
 $(RUNTIME_BUILD)/xc_std__%.cmx: stdlib/%.xc $(BIN_BUILD)/xcamlc $(RUNTIME_BUILD)/xcaml_prelude.cmx
 	XCAML_STDLIB_DIR=$(STDLIB_DIR) XCAML_PRELUDE_DIR=$(RUNTIME_BUILD) \
 		$(BIN_BUILD)/xcamlc --stdlib-module $* --out-dir $(RUNTIME_BUILD) $<
@@ -113,11 +122,18 @@ $(RUNTIME_BUILD)/xc_std__bytes.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx
 $(RUNTIME_BUILD)/xc_std__path.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx $(RUNTIME_BUILD)/xc_std__string.cmx
 $(RUNTIME_BUILD)/xc_std__encoding.cmx: $(RUNTIME_BUILD)/xc_std__string.cmx
 $(RUNTIME_BUILD)/xc_std__crypto.cmx: $(RUNTIME_BUILD)/xc_std__bytes.cmx $(RUNTIME_BUILD)/xc_std__encoding.cmx
+$(RUNTIME_BUILD)/xc_std__aes.cmx: $(RUNTIME_BUILD)/xc_std__bytes.cmx $(RUNTIME_BUILD)/xc_std__crypto.cmx
+$(RUNTIME_BUILD)/xc_std__chacha.cmx: $(RUNTIME_BUILD)/xc_std__bytes.cmx $(RUNTIME_BUILD)/xc_std__crypto.cmx
+$(RUNTIME_BUILD)/xc_std__compress.cmx: $(RUNTIME_BUILD)/xc_std__bytes.cmx $(RUNTIME_BUILD)/xc_std__hash.cmx
+$(RUNTIME_BUILD)/xc_std__archive.cmx: $(RUNTIME_BUILD)/xc_std__bytes.cmx $(RUNTIME_BUILD)/xc_std__compress.cmx $(RUNTIME_BUILD)/xc_std__hash.cmx $(RUNTIME_BUILD)/xc_std__list.cmx $(RUNTIME_BUILD)/xc_std__string.cmx
 $(RUNTIME_BUILD)/xc_std__rand.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx
 $(RUNTIME_BUILD)/xc_std__json.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx $(RUNTIME_BUILD)/xc_std__string.cmx
 $(RUNTIME_BUILD)/xc_std__csv.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx
 $(RUNTIME_BUILD)/xc_std__regex.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx
 $(RUNTIME_BUILD)/xc_std__url.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx $(RUNTIME_BUILD)/xc_std__string.cmx
+$(RUNTIME_BUILD)/xc_std__utf8.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx
+$(RUNTIME_BUILD)/xc_std__html.cmx: $(RUNTIME_BUILD)/xc_std__utf8.cmx
+$(RUNTIME_BUILD)/xc_std__template.cmx: $(RUNTIME_BUILD)/xc_std__html.cmx $(RUNTIME_BUILD)/xc_std__list.cmx $(RUNTIME_BUILD)/xc_std__string.cmx
 $(RUNTIME_BUILD)/xc_std__net.cmx: $(RUNTIME_BUILD)/xc_std__string.cmx
 $(RUNTIME_BUILD)/xc_std__http.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx $(RUNTIME_BUILD)/xc_std__net.cmx $(RUNTIME_BUILD)/xc_std__string.cmx $(RUNTIME_BUILD)/xc_std__url.cmx
 $(RUNTIME_BUILD)/xc_std__flag.cmx: $(RUNTIME_BUILD)/xc_std__collections.cmx $(RUNTIME_BUILD)/xc_std__list.cmx $(RUNTIME_BUILD)/xc_std__string.cmx

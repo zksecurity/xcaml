@@ -6,7 +6,7 @@
 
 - **OCaml 5.5.2 at the core** — Hindley–Milner type inference, algebraic data types, exhaustive pattern matching, native algebraic effect handlers, multicore `Domain`s, and a battle-tested GC.
 - **Rust-grade ergonomics** — parenthesized calls with strict arity (zero accidental partial application), private-by-default directory modules, Cargo project conventions (`src/lib.xc`, `src/main.xc`, `src/bin/`, `examples/`, `tests/`), `xcamlup` toolchain manager, built-in `xcaml fmt` / `xcaml lint` / `xcaml fix`, and multi-span provenance diagnostics.
-- **Go-style batteries-included standard library — written in XCaml itself** — **30 `std::*` modules** in [`xcaml/stdlib/`](xcaml/stdlib/) compiled with `xcamlc` into native code: FIPS 180-4 SHA-256 & HMAC-SHA256, CRC-32/FNV-1a/Adler-32, HTTP/1.1 client & server, RFC 3986 URLs, JSON, CSV, regular expressions, Hex/Base64, binary endian codecs, CLI flags, `fmt::sprintf`, structured logging, PRNG, binary search/sort, paths, filesystem, processes, TCP sockets, and multicore sync.
+- **Go-style batteries-included standard library — written in XCaml itself** — **39 `std::*` modules** in [`xcaml/stdlib/`](xcaml/stdlib/) compiled with `xcamlc` into native code: FIPS 197 AES-GCM, RFC 8439 ChaCha20-Poly1305, SHA-256/HMAC/HKDF/PBKDF2, RFC 1951 DEFLATE/GZIP/ZLIB, TAR & ZIP archives, HTTP/1.1 client & server, URLs, JSON, CSV, regex, UTF-8/HTML/templates, Go-style multicore channels & contexts, CLI flags, `fmt::sprintf`, structured logging, PRNG, binary search/sort, filesystem, processes, and TCP sockets.
 - **First-class AI coding agent UX** — deterministic `--json` diagnostics, machine-applicable `xcaml fix`, and semantic Typedtree queries (`xcaml type-of`, `xcaml symbols`, `xcaml explain`).
 
 > **Website:** [zksecurity.github.io/xcaml](https://zksecurity.github.io/xcaml/) ([source](website/index.html))  
@@ -164,19 +164,28 @@ No Dune, no opam, no `.mli` files, no formatter config debates.
 
 XCaml uses a **two-tier standard library architecture** (see [RFC 0005](docs/rfcs/0005-batteries-included-stdlib-in-xcaml.md)):
 1. **Tier 1 (`xcaml/runtime/xcaml_prelude.ml`)** — Minimal compiler runtime (arity packs `__xc_0..12`, core `Option`/`Result`/fixed-width integer representations, and thin OS/Unix/Domain primitives in `rt::*`).
-2. **Tier 2 (`xcaml/stdlib/*.xc`)** — **30 cohesive `std::*` modules written directly in XCaml** (many translated directly from Go's standard library) and compiled by `xcamlc` into `xcaml_std.cmxa`:
+2. **Tier 2 (`xcaml/stdlib/*.xc`)** — **39 cohesive `std::*` modules written directly in XCaml** (translated from Go's standard library) and compiled by `xcamlc` into `xcaml_std.cmxa`:
 
 | Module | Go Equivalent | What's Included |
 | --- | --- | --- |
 | `std::crypto` | `crypto/sha256`, `hmac`, `subtle`, `rand` | Pure-XCaml FIPS 180-4 `sha256_bytes`/`sha256_hex`, RFC 2104 `hmac_sha256_bytes`/`hmac_sha256_hex`, `constant_time_eq`, `random_bytes`/`random_hex`, `uuid_v4` |
+| `std::aes` | `crypto/aes`, `crypto/cipher` | Pure-XCaml FIPS 197 AES-128/192/256, AES-CTR (`ctr_xor`), NIST SP 800-38D AES-GCM AEAD (`gcm_seal`/`gcm_open`) |
+| `std::chacha` | `chacha20poly1305`, `hkdf`, `pbkdf2` | Pure-XCaml RFC 8439 ChaCha20, Poly1305, ChaCha20-Poly1305 AEAD (`aead_seal`/`aead_open`), RFC 5869 `hkdf_sha256`, RFC 2898 `pbkdf2_hmac_sha256` |
+| `std::compress` | `compress/flate`, `gzip`, `zlib` | Pure-XCaml RFC 1951 DEFLATE (LZ77 + fixed/dynamic Huffman), RFC 1950 ZLIB, RFC 1952 GZIP |
+| `std::archive` | `archive/tar`, `archive/zip` | Pure-XCaml POSIX ustar TAR (`tar_create`/`tar_extract`) and DEFLATE ZIP (`zip_create`/`zip_extract`) |
 | `std::hash` | `hash/fnv`, `crc32`, `adler32` | Pure-XCaml `fnv1a_32`, `fnv1a_64`, IEEE `crc32_ieee`, RFC 1950 `adler32` |
 | `std::bytes` | `bytes` / `encoding/binary` | Byte sequences, `xor`, `index_byte`, big/little-endian codecs (`put_u16/u32/u64_be/le`, `get_u16/u32/u64_be/le`) |
 | `std::url` | `net/url` | RFC 3986 `parse`, `to_string`, `effective_port`, `query_escape`/`query_unescape`, `parse_query`/`encode_query` |
 | `std::http` | `net/http` | Pure-XCaml HTTP/1.1 client & server (`get`, `post`, `request`, `serve_once`, `parse_request`, `parse_response`, `format_response`, `json_response`, `header_get`) |
+| `std::utf8` | `unicode/utf8` | Strict RFC 3629 `valid`, `decode_rune`, `encode_rune`, `rune_count`, `runes`, `from_runes` |
+| `std::html` | `html` | `escape_string`, `unescape_string` (named + decimal/hex numeric entities) |
+| `std::template` | `text/template`, `html/template` | `render` & auto-escaping `render_html` (`{{ .path }}`, `if`/`else`, `range`, `raw`, comments) |
 | `std::json` | `encoding/json` | Pure-XCaml recursive-descent `parse`, `stringify`, `Json` ADT, `get`, `as_string`, `as_number`, `as_bool`, `as_array` |
 | `std::csv` | `encoding/csv` | Pure-XCaml RFC 4180 `parse`, `parse_with_delimiter`, `stringify`, `stringify_row` |
 | `std::encoding` | `encoding/hex`, `base64` | Pure-XCaml `hex_encode`/`hex_decode`, RFC 4648 `base64_encode`/`base64_decode` |
 | `std::regex` | `regexp` | Pure-XCaml regex engine (`compile`, `is_match`, `find`, `find_all`, `replace_all`, `split`) |
+| `std::chan` | Go `chan T` | Multicore buffered & unbuffered synchronous rendezvous channels (`make`, `send`, `try_send`, `recv`, `try_recv`, `close`, `drain`) |
+| `std::context` | `context` | Cancellation, deadlines/timeouts, and request-scoped values (`background`, `with_cancel`, `with_timeout_ms`, `with_value`, `cancel`, `err`, `is_done`, `value`) |
 | `std::flag` | `flag` | CLI argument parser (`parse`, `get_string`, `get_int`, `get_bool`, `has`, `args`) |
 | `std::fmt` | `fmt` | `sprintf` (`%s`, `%d`, `%f`, `%b`, `%x`, `%X`, `%q`, `%%`), `printf`, `println_fmt`, `quote` |
 | `std::log` | `log` / `log/slog` | Structured logger (`new_logger`, `set_level`, `debug`/`info`/`warn`/`error`, `log_fields`) |

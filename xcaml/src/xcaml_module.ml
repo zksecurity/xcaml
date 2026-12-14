@@ -51,7 +51,9 @@ let known_std_modules =
     "convert"; "io"; "fs"; "env"; "time"; "process"; "net";
     "collections"; "sync"; "testing";
     "bytes"; "hash"; "crypto"; "rand"; "url"; "http"; "csv"; "regex";
-    "flag"; "fmt"; "log"; "sort"
+    "flag"; "fmt"; "log"; "sort";
+    "compress"; "archive"; "aes"; "chacha"; "chan"; "context";
+    "utf8"; "html"; "template"
   ]
 
 (* ====================================================================== *)

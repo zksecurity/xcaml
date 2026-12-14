@@ -1115,6 +1115,276 @@ fn main() {
         assert_eq(lines[2], 'level=INFO logger=srv msg="started" port="8080"')
         assert_eq(lines[3], "true|true|true|2|2")
 
+    print("\n=== 9. Wave 2 Go-Translated Stdlib (compress, archive, aes, chacha, chan, context, utf8, html, template) ===")
+
+    @test("stdlib: std::compress (DEFLATE/ZLIB/GZIP) & std::archive (TAR/ZIP) + Python interop")
+    def _():
+        import gzip as py_gzip
+        import io as py_io
+        import tarfile as py_tarfile
+        import zipfile as py_zipfile
+        import zlib as py_zlib
+
+        work = TMP_ROOT / "stdlib_comp_arch"
+        work.mkdir(parents=True, exist_ok=True)
+        py_gz_path = work / "from_python.gz"
+        py_zip_path = work / "from_python.zip"
+        xc_gz_path = work / "from_xcaml.gz"
+        xc_tar_path = work / "from_xcaml.tar"
+        xc_zip_path = work / "from_xcaml.zip"
+
+        sample = "XCaml native ML compiler! " * 80
+        py_gz_path.write_bytes(py_gzip.compress(sample.encode("utf-8"), compresslevel=9))
+        with py_zipfile.ZipFile(py_zip_path, "w", compression=py_zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("hello.txt", "Hello from Python zipfile!")
+            zf.writestr("nested/repeat.txt", sample)
+
+        out = compile_and_run_single(
+            "stdlib_compress_archive",
+            f"""
+            use std::compress;
+            use std::archive;
+            use std::fs;
+            use std::list;
+            use std::string;
+            use std::result;
+
+            fn main() {{
+                let payload = string::repeat("XCaml native ML compiler! ", 80);
+                let z = compress::zlib_compress(payload);
+                let z_ok = match compress::zlib_decompress(z) {{
+                    Ok(s) => s == payload,
+                    Err(_) => false,
+                }};
+                let g = compress::gzip_compress(payload);
+                let _ = fs::write_string("{xc_gz_path.as_posix()}", g);
+                let g_ok = match compress::gzip_decompress(g) {{
+                    Ok(s) => s == payload,
+                    Err(_) => false,
+                }};
+                // Decompress real level-9 dynamic-Huffman gzip produced by Python!
+                let py_gz_raw = result::unwrap_or(fs::read_to_string("{py_gz_path.as_posix()}"), "");
+                let py_gz_ok = match compress::gzip_decompress(py_gz_raw) {{
+                    Ok(s) => s == payload,
+                    Err(_) => false,
+                }};
+
+                // Create TAR & ZIP in XCaml
+                let entries: List<archive::Entry> = [
+                    {{ name: "readme.txt", data: "Hello XCaml" }},
+                    {{ name: "data/big.txt", data: payload }},
+                ];
+                let tar_raw = archive::tar_create(entries);
+                let _ = fs::write_string("{xc_tar_path.as_posix()}", tar_raw);
+                let tar_ok = match archive::tar_extract(tar_raw) {{
+                    Ok(es) => list::length(es) == 2,
+                    Err(_) => false,
+                }};
+                let zip_raw = archive::zip_create(entries);
+                let _ = fs::write_string("{xc_zip_path.as_posix()}", zip_raw);
+                let zip_ok = match archive::zip_extract(zip_raw) {{
+                    Ok(es) => list::length(es) == 2,
+                    Err(_) => false,
+                }};
+
+                // Extract ZIP produced by Python zipfile!
+                let py_zip_raw = result::unwrap_or(fs::read_to_string("{py_zip_path.as_posix()}"), "");
+                let py_zip_ok = match archive::zip_extract(py_zip_raw) {{
+                    Ok(es) => list::length(es) == 2,
+                    Err(_) => false,
+                }};
+
+                println(bool_to_string(z_ok)
+                    ++ "|" ++ bool_to_string(g_ok)
+                    ++ "|" ++ bool_to_string(py_gz_ok)
+                    ++ "|" ++ bool_to_string(string_length(g) < string_length(payload) / 5)
+                    ++ "|" ++ bool_to_string(tar_ok)
+                    ++ "|" ++ bool_to_string(zip_ok)
+                    ++ "|" ++ bool_to_string(py_zip_ok));
+            }}
+            """,
+        )
+        assert_eq(out.strip(), "true|true|true|true|true|true|true")
+        # Verify Python can read the GZIP, TAR, and ZIP produced by XCaml!
+        assert_eq(py_gzip.decompress(xc_gz_path.read_bytes()).decode("utf-8"), sample)
+        with py_tarfile.open(xc_tar_path, "r:") as tf:
+            names = tf.getnames()
+            assert_eq(names, ["readme.txt", "data/big.txt"])
+            assert_eq(tf.extractfile("data/big.txt").read().decode("utf-8"), sample)
+        with py_zipfile.ZipFile(xc_zip_path, "r") as zf:
+            assert_eq(zf.testzip(), None)
+            assert_eq(zf.read("readme.txt").decode("utf-8"), "Hello XCaml")
+            assert_eq(zf.read("data/big.txt").decode("utf-8"), sample)
+
+    @test("stdlib: std::aes (FIPS 197, CTR, NIST SP 800-38D GCM) & std::chacha (RFC 8439, HKDF, PBKDF2)")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_aes_chacha",
+            """
+            use std::aes;
+            use std::chacha;
+            use std::encoding;
+            use std::result;
+
+            fn hx(s: String) -> String { result::unwrap_or(encoding::hex_decode(s), "") }
+
+            fn main() {
+                // FIPS 197 Appendix C.1 (AES-128)
+                let k128 = hx("000102030405060708090a0b0c0d0e0f");
+                let pt = hx("00112233445566778899aabbccddeeff");
+                let ct128 = result::unwrap_or(aes::encrypt_block(k128, pt), "");
+                let dec128 = result::unwrap_or(aes::decrypt_block(k128, ct128), "");
+
+                // NIST SP 800-38D AES-128-GCM Test Case 2 (empty AAD, 16-byte zero pt, zero key/nonce)
+                let z16 = hx("00000000000000000000000000000000");
+                let z12 = hx("000000000000000000000000");
+                let gcm_ct = result::unwrap_or(aes::gcm_seal(z16, z12, "", z16), "");
+                let gcm_pt = result::unwrap_or(aes::gcm_open(z16, z12, "", gcm_ct), "");
+                let gcm_tamper = match aes::gcm_open(z16, z12, "tampered", gcm_ct) {
+                    Ok(_) => "bad",
+                    Err(_) => "rejected",
+                };
+
+                // RFC 8439 Section 2.8.2 ChaCha20-Poly1305 AEAD
+                let ck = hx("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f");
+                let cn = hx("070000004041424344454647");
+                let caad = hx("50515253c0c1c2c3c4c5c6c7");
+                let cmsg = "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.";
+                let csealed = result::unwrap_or(chacha::aead_seal(ck, cn, caad, cmsg), "");
+                let copened = result::unwrap_or(chacha::aead_open(ck, cn, caad, csealed), "");
+                let ctag = rt::str_sub(csealed, string_length(csealed) - 16, 16);
+
+                // RFC 5869 Appendix A.1 HKDF-SHA256
+                let ikm = hx("0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b");
+                let salt = hx("000102030405060708090a0b0c");
+                let info = hx("f0f1f2f3f4f5f6f7f8f9");
+                let okm = result::unwrap_or(chacha::hkdf_sha256(salt, ikm, info, 42), "");
+
+                // PBKDF2-HMAC-SHA256 ("password", "salt", c=2, dkLen=32)
+                let dk = result::unwrap_or(chacha::pbkdf2_hmac_sha256("password", "salt", 2, 32), "");
+
+                println(encoding::hex_encode(ct128) ++ "|" ++ bool_to_string(dec128 == pt));
+                println(encoding::hex_encode(gcm_ct) ++ "|" ++ bool_to_string(gcm_pt == z16) ++ "|" ++ gcm_tamper);
+                println(encoding::hex_encode(ctag) ++ "|" ++ bool_to_string(copened == cmsg));
+                println(encoding::hex_encode(okm));
+                println(encoding::hex_encode(dk));
+            }
+            """,
+        )
+        lines = out.strip().splitlines()
+        assert_eq(lines[0], "69c4e0d86a7b0430d8cdb78070b4c55a|true")
+        assert_eq(lines[1], "0388dace60b6a392f328c2b971b2fe78ab6e47d42cec13bdf53a67b21257bddf|true|rejected")
+        assert_eq(lines[2], "1ae10b594f09e26a7e902ecbd0600691|true")
+        assert_eq(lines[3], "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865")
+        assert_eq(lines[4], "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43")
+
+    @test("stdlib: std::chan (buffered + unbuffered rendezvous) & std::context across OCaml 5.5 domains")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_chan_context",
+            """
+            use std::chan;
+            use std::context;
+            use std::sync;
+            use std::list;
+            use std::time;
+            use std::option;
+
+            fn main() {
+                // Buffered channel across domains
+                let ch = chan::make(3);
+                let prod = sync::spawn(() => {
+                    let _ = chan::send(ch, 10);
+                    let _ = chan::send(ch, 20);
+                    let _ = chan::send(ch, 30);
+                    let _ = chan::send(ch, 40);
+                    chan::close(ch);
+                    "done"
+                });
+                let items = chan::drain(ch);
+                let _ = sync::join(prod);
+
+                // Unbuffered synchronous rendezvous channel (cap = 0)
+                let sync_ch = chan::make(0);
+                let worker = sync::spawn(() => {
+                    let _ = chan::send(sync_ch, 99);
+                    chan::close(sync_ch);
+                    0
+                });
+                let got = option::unwrap_or(chan::recv(sync_ch), -1);
+                let _ = sync::join(worker);
+
+                // Context values, cancellation propagation & timeout
+                let root = context::with_value(context::background(), "req_id", "abc-123");
+                let child = context::with_cancel(root);
+                let grand = context::with_value(child, "user", "alice");
+                let before_cancel = context::is_done(grand);
+                context::cancel(child);
+                let after_cancel = context::is_done(grand);
+                let root_still_alive = !context::is_done(root);
+
+                let tctx = context::with_timeout_ms(root, 15);
+                time::sleep_ms(25);
+                let timed_out = match context::err(tctx) {
+                    Some(context::DeadlineExceeded) => true,
+                    _ => false,
+                };
+
+                println(int_to_string(list::sum(items))
+                    ++ "|" ++ int_to_string(got)
+                    ++ "|" ++ option::unwrap_or(context::value(grand, "req_id"), "")
+                    ++ "|" ++ option::unwrap_or(context::value(grand, "user"), "")
+                    ++ "|" ++ bool_to_string(!before_cancel && after_cancel && root_still_alive)
+                    ++ "|" ++ bool_to_string(timed_out));
+            }
+            """,
+        )
+        assert_eq(out.strip(), "100|99|abc-123|alice|true|true")
+
+    @test("stdlib: std::utf8 (RFC 3629), std::html (entities) & std::template (text + HTML auto-escape)")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_utf8_html_template",
+            """
+            use std::utf8;
+            use std::html;
+            use std::template;
+            use std::result;
+
+            fn main() {
+                let s = "Hi " ++ utf8::encode_rune(0x00E9) ++ " " ++ utf8::encode_rune(0x1F680);
+                let v_ok = utf8::valid(s);
+                let rc = utf8::rune_count(s);
+                let bad_utf8 = rt::str_from_byte(0xff) ++ rt::str_from_byte(0xfe);
+                let v_bad = utf8::valid(bad_utf8);
+
+                let esc = html::escape_string("<script>alert('x&y')</script>");
+                let unesc = html::unescape_string("&lt;b&gt;&#65;&amp;&#x1F680;&lt;/b&gt;");
+
+                let ctx = template::TMap([
+                    ("title", template::TStr("<XCaml>")),
+                    ("show", template::TBool(true)),
+                    ("items", template::TList([template::TStr("a"), template::TStr("b&c")])),
+                ]);
+                let tmpl = "<h1>{{ .title }}</h1>{{ if .show }}<ul>{{ range .items }}<li>{{ . }}</li>{{ end }}</ul>{{ end }}";
+                let html_out = result::unwrap_or(template::render_html(tmpl, ctx), "ERR");
+                let text_out = result::unwrap_or(template::render("{{ .title }}", ctx), "ERR");
+
+                println(bool_to_string(v_ok) ++ "|" ++ int_to_string(rc) ++ "|" ++ bool_to_string(!v_bad));
+                println(esc);
+                println(unesc);
+                println(html_out);
+                println(text_out);
+            }
+            """,
+        )
+        lines = out.strip().splitlines()
+        assert_eq(lines[0], "true|6|true")
+        assert_eq(lines[1], "&lt;script&gt;alert(&#39;x&amp;y&#39;)&lt;/script&gt;")
+        assert_eq(lines[2], "<b>A&\U0001f680</b>")
+        assert_eq(lines[3], "<h1>&lt;XCaml&gt;</h1><ul><li>a</li><li>b&amp;c</li></ul>")
+        assert_eq(lines[4], "<XCaml>")
+
     print(f"\nSummary: {passed} passed, {failed} failed")
     sys.exit(1 if failed else 0)
 

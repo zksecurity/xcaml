@@ -1,8 +1,8 @@
 # 7. The Batteries-Included Standard Library
 
-Inspired by Go's standard library, XCaml ships with **30 cohesive `std::*` modules written in XCaml itself** (compiled into `xcaml_std.cmxa` and linked automatically). You don't need third-party packages just to parse JSON or CSV, run regular expressions, compute SHA-256 / HMAC-SHA256 / CRC-32, parse URLs, serve or call HTTP/1.1, parse CLI flags, log structured fields, or talk over TCP.
+Inspired by Go's standard library, XCaml ships with **39 cohesive `std::*` modules written in XCaml itself** (compiled into `xcaml_std.cmxa` and linked automatically). You don't need third-party packages just to compress GZIP/ZLIB/DEFLATE, pack TAR/ZIP archives, encrypt with AES-GCM or ChaCha20-Poly1305, derive keys with HKDF/PBKDF2, parse JSON/CSV/HTML/UTF-8, render auto-escaping templates, run regular expressions, serve or call HTTP/1.1, pass messages across multicore channels, or propagate cancellation contexts.
 
-## Module Reference (30 Modules)
+## Module Reference (39 Modules)
 
 ### Core, Text & Data Formats
 
@@ -18,12 +18,19 @@ Inspired by Go's standard library, XCaml ships with **30 cohesive `std::*` modul
 | `std::csv` | `encoding/csv` | Pure-XCaml RFC 4180 `parse`, `parse_with_delimiter`, `stringify`, `stringify_row` |
 | `std::encoding` | `encoding/hex`, `encoding/base64` | Pure-XCaml `hex_encode`/`hex_decode`, RFC 4648 `base64_encode`/`base64_decode` |
 | `std::regex` | `regexp` | Pure-XCaml `compile`, `is_match`, `find`, `find_all`, `replace_all`, `split` |
+| `std::utf8` | `unicode/utf8` | Strict RFC 3629 `valid`, `decode_rune`, `encode_rune`, `rune_count`, `runes`, `from_runes` |
+| `std::html` | `html` | `escape_string`, `unescape_string` (named + decimal/hex numeric entities) |
+| `std::template` | `text/template`, `html/template` | `render` & auto-escaping `render_html` (`{{ .path }}`, `if`/`else`, `range`, `raw`, comments) |
+| `std::compress` | `compress/flate`, `gzip`, `zlib` | Pure-XCaml RFC 1951 DEFLATE (LZ77 + fixed/dynamic Huffman), RFC 1950 ZLIB, RFC 1952 GZIP |
+| `std::archive` | `archive/tar`, `archive/zip` | Pure-XCaml POSIX ustar `tar_create`/`tar_extract` and DEFLATE `zip_create`/`zip_extract` |
 
 ### Cryptography, Hashing, Numerics & Algorithms
 
 | Module | Go Equivalent | Highlights |
 |---|---|---|
 | `std::crypto` | `crypto/sha256`, `hmac`, `subtle`, `rand` | FIPS 180-4 `sha256_bytes`/`sha256_hex`, RFC 2104 `hmac_sha256_bytes`/`hmac_sha256_hex`, `constant_time_eq`, `random_bytes`/`random_hex`, `uuid_v4` |
+| `std::aes` | `crypto/aes`, `crypto/cipher` | FIPS 197 AES-128/192/256 `encrypt_block`/`decrypt_block`, `ctr_xor`, NIST SP 800-38D `gcm_seal`/`gcm_open` |
+| `std::chacha` | `chacha20poly1305`, `hkdf`, `pbkdf2` | RFC 8439 `chacha20_block`/`chacha20_xor`, `poly1305`, `aead_seal`/`aead_open`, RFC 5869 `hkdf_sha256`, RFC 2898 `pbkdf2_hmac_sha256` |
 | `std::hash` | `hash/fnv`, `crc32`, `adler32` | `fnv1a_32`, `fnv1a_64`, IEEE `crc32_ieee`, RFC 1950 `adler32` |
 | `std::math` | `math` | `abs`, `min`, `max`, `clamp`, `pow`, `gcd`, `lcm`, `sqrt`, `floor`, `ceil`, `sin`, `cos`, `log`, `exp`, `pi`, `e` |
 | `std::rand` | `math/rand/v2` | SplitMix64 + XorShift64\* `new_rng`, `from_time`, `next_u64`, `int_range`, `next_float`, `next_bool`, `shuffle`, `choose` |
@@ -47,6 +54,8 @@ Inspired by Go's standard library, XCaml ships with **30 cohesive `std::*` modul
 | `std::time` | `time` | `now_unix_secs`, `now_unix_millis`, `monotonic_ms`, `elapsed_ms`, `sleep_ms` |
 | `std::process` | `os/exec` | `run`, `capture` (returns `Result<Output, String>`), `exit` |
 | `std::sync` | `sync` | Native OCaml 5.5 multicore `spawn`, `join`, `atomic_*`, `mutex_*` |
+| `std::chan` | Go `chan T` | Multicore buffered & unbuffered synchronous rendezvous channels (`make`, `send`, `try_send`, `recv`, `try_recv`, `close`, `drain`) |
+| `std::context` | `context` | `background`, `with_cancel`, `with_deadline_ms`, `with_timeout_ms`, `with_value`, `cancel`, `err`, `is_done`, `value` |
 | `std::testing` | `testing` | `assert`, `assert_eq`, `assert_ne`, `fail` |
 
 ## Example: Crypto, JSON, HTTP & Regex in Pure XCaml

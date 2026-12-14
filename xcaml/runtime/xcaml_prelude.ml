@@ -233,6 +233,8 @@ module Xc_rt = struct
   let u32_shr (Xc_pack2 (Xc_u32 a, n)) = Xc_u32 (Stdlib.Int32.shift_right_logical a n)
   let u32_rotr (Xc_pack2 (Xc_u32 a, n)) =
     Xc_u32 (Stdlib.Int32.logor (Stdlib.Int32.shift_right_logical a n) (Stdlib.Int32.shift_left a (32 - n)))
+  let u32_rotl (Xc_pack2 (Xc_u32 a, n)) =
+    Xc_u32 (Stdlib.Int32.logor (Stdlib.Int32.shift_left a n) (Stdlib.Int32.shift_right_logical a (32 - n)))
 
   (* Exact 64-bit unsigned bitwise ops (FNV-64, xorshift64*, binary codecs) *)
   let u64_of_int (Xc_pack1 n) = Xc_u64 (Stdlib.Int64.of_int n)
@@ -473,10 +475,11 @@ module Xc_rt = struct
   let net_tcp_close (Xc_pack1 fd) =
     try Unix.close fd with _ -> ()
 
-  (* Multicore concurrency primitives (OCaml 5.5 Domain, Atomic, Mutex) *)
+  (* Multicore concurrency primitives (OCaml 5.5 Domain, Atomic, Mutex, Condition) *)
   type 'a xc_t_Domain = 'a Stdlib.Domain.t
   type 'a xc_t_Atomic = 'a Stdlib.Atomic.t
   type xc_t_Mutex = Stdlib.Mutex.t
+  type xc_t_Cond = Stdlib.Condition.t
 
   let sync_spawn (Xc_pack1 f) = Stdlib.Domain.spawn (fun () -> f Xc_pack0)
   let sync_join (Xc_pack1 d) = Stdlib.Domain.join d
@@ -486,5 +489,11 @@ module Xc_rt = struct
   let sync_atomic_set (Xc_pack2 (a, v)) = Stdlib.Atomic.set a v
   let sync_atomic_fetch_add (Xc_pack2 (a, n)) = Stdlib.Atomic.fetch_and_add a n
   let sync_mutex_new Xc_pack0 = Stdlib.Mutex.create ()
+  let sync_mutex_lock (Xc_pack1 m) = Stdlib.Mutex.lock m
+  let sync_mutex_unlock (Xc_pack1 m) = Stdlib.Mutex.unlock m
   let sync_mutex_protect (Xc_pack2 (m, f)) = Stdlib.Mutex.protect m (fun () -> f Xc_pack0)
+  let sync_cond_new Xc_pack0 = Stdlib.Condition.create ()
+  let sync_cond_wait (Xc_pack2 (c, m)) = Stdlib.Condition.wait c m
+  let sync_cond_signal (Xc_pack1 c) = Stdlib.Condition.signal c
+  let sync_cond_broadcast (Xc_pack1 c) = Stdlib.Condition.broadcast c
 end
