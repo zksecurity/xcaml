@@ -1,51 +1,78 @@
 # 7. The Batteries-Included Standard Library
 
-Inspired by Go's standard library, XCaml ships with **18 cohesive `std::*` modules written in XCaml itself** (compiled into `xcaml_std.cmxa` and linked automatically). You don't need third-party packages just to parse JSON, manipulate file paths, encode hex/base64, spawn subprocesses, or talk over TCP.
+Inspired by Go's standard library, XCaml ships with **30 cohesive `std::*` modules written in XCaml itself** (compiled into `xcaml_std.cmxa` and linked automatically). You don't need third-party packages just to parse JSON or CSV, run regular expressions, compute SHA-256 / HMAC-SHA256 / CRC-32, parse URLs, serve or call HTTP/1.1, parse CLI flags, log structured fields, or talk over TCP.
 
-## Module Reference
+## Module Reference (30 Modules)
 
-| Module | Purpose | Highlights |
+### Core, Text & Data Formats
+
+| Module | Go Equivalent | Highlights |
 |---|---|---|
-| `std::option` | Optional values | `is_some`, `unwrap_or`, `map`, `and_then`, `filter`, `to_result` |
-| `std::result` | Fallible results | `is_ok`, `unwrap_or`, `map`, `map_err`, `and_then`, `to_option` |
-| `std::list` | Immutable linked lists | `map`, `filter`, `fold`, `flat_map`, `zip`, `enumerate`, `take`, `drop`, `range`, `sort`, `dedup` |
-| `std::string` | Text utilities | `trim`, `split`, `lines`, `join`, `replace`, `repeat`, `pad_left`, `contains`, `index_of`, `to_int`, `to_float` |
-| `std::math` | Numeric math | `abs`, `min`, `max`, `clamp`, `pow`, `gcd`, `lcm`, `sqrt`, `sin`, `cos`, `pi`, `e` |
-| `std::convert` | Safe conversions | `int_to_int64`, `int_to_uint64`, `int_to_uint32`, `uint64_to_int`, `int_to_float` |
-| `std::path` | File path utilities | `join`, `basename`, `dirname`, `extension`, `is_absolute`, `normalize` |
-| `std::json` | JSON parser & serializer | `parse`, `stringify`, `get`, `as_string`, `as_number`, `as_bool`, `as_array` |
-| `std::encoding` | Binary encodings | `hex_encode`, `hex_decode`, `base64_encode`, `base64_decode` |
-| `std::collections` | Mutable maps | `new_map`, `insert`, `get`, `contains`, `remove`, `keys`, `entries`, `length` |
-| `std::io` | Console I/O | `println`, `print`, `eprintln`, `read_line` |
-| `std::fs` | Filesystem | `read_to_string`, `write_string`, `append_string`, `exists`, `is_dir`, `list_dir`, `mkdir_all`, `copy_file`, `remove_file` |
-| `std::env` | Environment & CLI args | `args`, `get`, `get_or`, `cwd`, `home_dir`, `temp_dir`, `os_name` |
-| `std::time` | Clocks & sleep | `now_unix_secs`, `now_unix_millis`, `monotonic_ms`, `elapsed_ms`, `sleep_ms` |
-| `std::process` | Subprocesses | `run`, `capture` (returns `Result<Output, String>`), `exit` |
-| `std::net` | Networking | `tcp_connect`, `tcp_listen`, `tcp_accept`, `tcp_read`, `tcp_write`, `tcp_read_all`, `http_get` |
-| `std::sync` | Multicore concurrency | `spawn`, `join`, `atomic_new/get/set/fetch_add`, `mutex_new/mutex_protect` |
-| `std::testing` | Test assertions | `assert`, `assert_eq`, `assert_ne`, `fail` |
+| `std::option` | — | `is_some`, `unwrap_or`, `map`, `and_then`, `filter`, `to_result` |
+| `std::result` | `errors` | `is_ok`, `unwrap_or`, `map`, `map_err`, `and_then`, `to_option` |
+| `std::list` | `slices` | `map`, `filter`, `fold`, `flat_map`, `zip`, `enumerate`, `take`, `drop`, `range`, `sort`, `dedup` |
+| `std::string` | `strings` / `strconv` | `trim`, `split`, `lines`, `join`, `replace`, `repeat`, `pad_left`, `contains`, `index_of`, `to_int`, `to_float` |
+| `std::bytes` | `bytes` / `encoding/binary` | `to_list`, `from_list`, `xor`, `index_byte`, `put_u16/u32/u64_be/le`, `get_u16/u32/u64_be/le` |
+| `std::fmt` | `fmt` | `sprintf` (`%s`, `%d`, `%f`, `%b`, `%x`, `%X`, `%q`, `%%`), `printf`, `println_fmt`, `quote` |
+| `std::json` | `encoding/json` | Pure-XCaml `parse`, `stringify`, `Json` ADT, `get`, `as_string`, `as_number`, `as_bool`, `as_array` |
+| `std::csv` | `encoding/csv` | Pure-XCaml RFC 4180 `parse`, `parse_with_delimiter`, `stringify`, `stringify_row` |
+| `std::encoding` | `encoding/hex`, `encoding/base64` | Pure-XCaml `hex_encode`/`hex_decode`, RFC 4648 `base64_encode`/`base64_decode` |
+| `std::regex` | `regexp` | Pure-XCaml `compile`, `is_match`, `find`, `find_all`, `replace_all`, `split` |
 
-## Example: JSON + Base64 + Path in Pure XCaml
+### Cryptography, Hashing, Numerics & Algorithms
+
+| Module | Go Equivalent | Highlights |
+|---|---|---|
+| `std::crypto` | `crypto/sha256`, `hmac`, `subtle`, `rand` | FIPS 180-4 `sha256_bytes`/`sha256_hex`, RFC 2104 `hmac_sha256_bytes`/`hmac_sha256_hex`, `constant_time_eq`, `random_bytes`/`random_hex`, `uuid_v4` |
+| `std::hash` | `hash/fnv`, `crc32`, `adler32` | `fnv1a_32`, `fnv1a_64`, IEEE `crc32_ieee`, RFC 1950 `adler32` |
+| `std::math` | `math` | `abs`, `min`, `max`, `clamp`, `pow`, `gcd`, `lcm`, `sqrt`, `floor`, `ceil`, `sin`, `cos`, `log`, `exp`, `pi`, `e` |
+| `std::rand` | `math/rand/v2` | SplitMix64 + XorShift64\* `new_rng`, `from_time`, `next_u64`, `int_range`, `next_float`, `next_bool`, `shuffle`, `choose` |
+| `std::sort` | `sort` / `slices` | `sort_ints`, `sort_floats`, `sort_strings`, `sort_by`, `is_sorted_ints`, `binary_search_int`, `binary_search_by`, `compact` |
+| `std::convert` | `strconv` | Checked & infallible conversions across `Int`, `Int64`, `UInt64`, `UInt32`, `Float`, `String` |
+| `std::collections` | `maps` | Mutable `HashMap`: `new_map`, `insert`, `get`, `contains`, `remove`, `keys`, `entries`, `length` |
+
+### Networking, Web, Systems & Tooling
+
+| Module | Go Equivalent | Highlights |
+|---|---|---|
+| `std::url` | `net/url` | RFC 3986 `parse`, `to_string`, `effective_port`, `query_escape`, `query_unescape`, `parse_query`, `encode_query` |
+| `std::http` | `net/http` | HTTP/1.1 `get`, `post`, `request`, `serve_once`, `parse_request`, `parse_response`, `format_response`, `text_response`, `json_response`, `header_get`, `status_text` |
+| `std::net` | `net` | `tcp_connect`, `tcp_listen`, `tcp_accept`, `tcp_read`, `tcp_write`, `tcp_read_all`, `tcp_close`, `http_get` |
+| `std::path` | `path/filepath` | `join`, `basename`, `dirname`, `extension`, `is_absolute`, `normalize` |
+| `std::fs` | `os` | `read_to_string`, `write_string`, `append_string`, `exists`, `is_dir`, `list_dir`, `mkdir_all`, `copy_file`, `remove_file` |
+| `std::io` | `io` | `println`, `print`, `eprintln`, `read_line` |
+| `std::env` | `os` | `args`, `get`, `get_or`, `cwd`, `home_dir`, `temp_dir`, `os_name` |
+| `std::flag` | `flag` | CLI argument parsing: `parse`, `get_string`, `get_int`, `get_bool`, `has`, `args` |
+| `std::log` | `log` / `log/slog` | Structured logging: `new_logger`, `set_level`, `debug`, `info`, `warn`, `error`, `log_fields`, `format_entry` |
+| `std::time` | `time` | `now_unix_secs`, `now_unix_millis`, `monotonic_ms`, `elapsed_ms`, `sleep_ms` |
+| `std::process` | `os/exec` | `run`, `capture` (returns `Result<Output, String>`), `exit` |
+| `std::sync` | `sync` | Native OCaml 5.5 multicore `spawn`, `join`, `atomic_*`, `mutex_*` |
+| `std::testing` | `testing` | `assert`, `assert_eq`, `assert_ne`, `fail` |
+
+## Example: Crypto, JSON, HTTP & Regex in Pure XCaml
 
 ```rust
-use std::encoding;
+use std::crypto;
+use std::fmt;
 use std::json;
-use std::option;
-use std::path;
+use std::regex;
 
 fn main() {
-    let raw = "{\"name\":\"xcaml\",\"stars\":42}";
-    match json::parse(raw) {
-        Ok(doc) => {
-            let name = option::unwrap_or(
-                option::and_then(json::get(doc, "name"), json::as_string),
-                "unknown",
-            );
-            let encoded = encoding::base64_encode(name);
-            let p = path::normalize("/usr/local/../bin/xcaml");
-            println(name ++ " -> " ++ encoded ++ " @ " ++ p);
+    let digest = crypto::sha256_hex("hello xcaml");
+    let mac = crypto::hmac_sha256_hex("secret-key", digest);
+    fmt::println_fmt("sha256=%s\nhmac=%s", [fmt::Str(digest), fmt::Str(mac)]);
+
+    match regex::compile("[a-z]+-[0-9]+") {
+        Ok(re) => {
+            let clean = regex::replace_all(re, "build: xcaml-2026 ready", "<TAG>");
+            println(clean);
         },
-        Err(e) => eprintln("parse failed: " ++ e),
+        Err(e) => eprintln("regex error: " ++ e),
+    }
+
+    match json::parse("{\"lang\":\"XCaml\",\"modules\":30}") {
+        Ok(doc) => println(json::stringify(doc)),
+        Err(e) => eprintln("json error: " ++ e),
     }
 }
 ```

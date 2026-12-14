@@ -31,7 +31,7 @@ CORE_MODULES := \
 
 CORE_CMXS := $(addprefix $(SRC_BUILD)/,$(addsuffix .cmx,$(CORE_MODULES)))
 
-# Standard library modules written in XCaml (in dependency order)
+# Standard library modules written in XCaml (in dependency order — 30 modules)
 STD_MODULES := \
 	option \
 	result \
@@ -39,16 +39,28 @@ STD_MODULES := \
 	math \
 	convert \
 	string \
+	bytes \
+	hash \
 	path \
 	encoding \
+	crypto \
+	rand \
 	json \
+	csv \
+	regex \
+	url \
 	io \
 	fs \
 	env \
 	time \
 	process \
 	net \
+	http \
 	collections \
+	flag \
+	fmt \
+	log \
+	sort \
 	sync \
 	testing
 
@@ -92,15 +104,26 @@ $(BIN_BUILD)/xcamlc: $(CORE_CMXS) $(SRC_BUILD)/xcamlc_main.cmx | $(BIN_BUILD)
 $(BIN_BUILD)/xcamlup: $(SRC_BUILD)/xcamlup_main.cmx | $(BIN_BUILD)
 	$(OCAMLOPT) $(OCAMLFLAGS) -o $@ $(UNIX_DIR)/unix.cmxa $(SRC_BUILD)/xcamlup_main.cmx
 
-# Compile all 18 XCaml stdlib modules using our own xcamlc and pack into xcaml_std.cmxa
+# Compile all 30 XCaml stdlib modules using our own xcamlc and pack into xcaml_std.cmxa
 $(RUNTIME_BUILD)/xc_std__%.cmx: stdlib/%.xc $(BIN_BUILD)/xcamlc $(RUNTIME_BUILD)/xcaml_prelude.cmx
 	XCAML_STDLIB_DIR=$(STDLIB_DIR) XCAML_PRELUDE_DIR=$(RUNTIME_BUILD) \
 		$(BIN_BUILD)/xcamlc --stdlib-module $* --out-dir $(RUNTIME_BUILD) $<
 
+$(RUNTIME_BUILD)/xc_std__bytes.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx
 $(RUNTIME_BUILD)/xc_std__path.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx $(RUNTIME_BUILD)/xc_std__string.cmx
 $(RUNTIME_BUILD)/xc_std__encoding.cmx: $(RUNTIME_BUILD)/xc_std__string.cmx
+$(RUNTIME_BUILD)/xc_std__crypto.cmx: $(RUNTIME_BUILD)/xc_std__bytes.cmx $(RUNTIME_BUILD)/xc_std__encoding.cmx
+$(RUNTIME_BUILD)/xc_std__rand.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx
 $(RUNTIME_BUILD)/xc_std__json.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx $(RUNTIME_BUILD)/xc_std__string.cmx
+$(RUNTIME_BUILD)/xc_std__csv.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx
+$(RUNTIME_BUILD)/xc_std__regex.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx
+$(RUNTIME_BUILD)/xc_std__url.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx $(RUNTIME_BUILD)/xc_std__string.cmx
 $(RUNTIME_BUILD)/xc_std__net.cmx: $(RUNTIME_BUILD)/xc_std__string.cmx
+$(RUNTIME_BUILD)/xc_std__http.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx $(RUNTIME_BUILD)/xc_std__net.cmx $(RUNTIME_BUILD)/xc_std__string.cmx $(RUNTIME_BUILD)/xc_std__url.cmx
+$(RUNTIME_BUILD)/xc_std__flag.cmx: $(RUNTIME_BUILD)/xc_std__collections.cmx $(RUNTIME_BUILD)/xc_std__list.cmx $(RUNTIME_BUILD)/xc_std__string.cmx
+$(RUNTIME_BUILD)/xc_std__fmt.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx
+$(RUNTIME_BUILD)/xc_std__log.cmx: $(RUNTIME_BUILD)/xc_std__fmt.cmx $(RUNTIME_BUILD)/xc_std__list.cmx
+$(RUNTIME_BUILD)/xc_std__sort.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx
 
 $(RUNTIME_BUILD)/xcaml_std.cmxa: $(STD_CMXS)
 	$(OCAMLOPT) -a -o $@ $(STD_CMXS)

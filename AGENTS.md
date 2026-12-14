@@ -12,7 +12,7 @@ This document is the persistent reference for coding agents and engineers workin
 │   ├── runtime/
 │   │   └── xcaml_prelude.ml    # Tier-1 minimal runtime (__xc_0..__xc_12, Result, Option, Xc_rt OS primitives)
 │   ├── stdlib/
-│   │   └── *.xc                # Tier-2 batteries-included stdlib written in XCaml (18 std::* modules)
+│   │   └── *.xc                # Tier-2 batteries-included stdlib written in XCaml (30 std::* modules)
 │   ├── src/
 │   │   ├── xcaml_ast.ml        # XCaml surface AST with exact Location.t spans
 │   │   ├── xcaml_lexer.ml      # Hand-written UTF-8/ASCII lexer with precise spans & recovery

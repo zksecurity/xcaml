@@ -49,7 +49,9 @@ let known_std_modules =
   StringSet.of_list [
     "option"; "result"; "list"; "math"; "string"; "path"; "json"; "encoding";
     "convert"; "io"; "fs"; "env"; "time"; "process"; "net";
-    "collections"; "sync"; "testing"
+    "collections"; "sync"; "testing";
+    "bytes"; "hash"; "crypto"; "rand"; "url"; "http"; "csv"; "regex";
+    "flag"; "fmt"; "log"; "sort"
   ]
 
 (* ====================================================================== *)

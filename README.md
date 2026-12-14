@@ -6,7 +6,7 @@
 
 - **OCaml 5.5.2 at the core** — Hindley–Milner type inference, algebraic data types, exhaustive pattern matching, native algebraic effect handlers, multicore `Domain`s, and a battle-tested GC.
 - **Rust-grade ergonomics** — parenthesized calls with strict arity (zero accidental partial application), private-by-default directory modules, Cargo project conventions (`src/lib.xc`, `src/main.xc`, `src/bin/`, `examples/`, `tests/`), `xcamlup` toolchain manager, built-in `xcaml fmt` / `xcaml lint` / `xcaml fix`, and multi-span provenance diagnostics.
-- **Go-style batteries-included standard library — written in XCaml itself** — 18 `std::*` modules in [`xcaml/stdlib/`](xcaml/stdlib/) compiled with `xcamlc` into native code: JSON, Hex/Base64, paths, filesystem, processes, TCP sockets + HTTP/1.1 GET, time, env, collections, and multicore sync.
+- **Go-style batteries-included standard library — written in XCaml itself** — **30 `std::*` modules** in [`xcaml/stdlib/`](xcaml/stdlib/) compiled with `xcamlc` into native code: FIPS 180-4 SHA-256 & HMAC-SHA256, CRC-32/FNV-1a/Adler-32, HTTP/1.1 client & server, RFC 3986 URLs, JSON, CSV, regular expressions, Hex/Base64, binary endian codecs, CLI flags, `fmt::sprintf`, structured logging, PRNG, binary search/sort, paths, filesystem, processes, TCP sockets, and multicore sync.
 - **First-class AI coding agent UX** — deterministic `--json` diagnostics, machine-applicable `xcaml fix`, and semantic Typedtree queries (`xcaml type-of`, `xcaml symbols`, `xcaml explain`).
 
 > **Website:** [zksecurity.github.io/xcaml](https://zksecurity.github.io/xcaml/) ([source](website/index.html))  
@@ -164,28 +164,38 @@ No Dune, no opam, no `.mli` files, no formatter config debates.
 
 XCaml uses a **two-tier standard library architecture** (see [RFC 0005](docs/rfcs/0005-batteries-included-stdlib-in-xcaml.md)):
 1. **Tier 1 (`xcaml/runtime/xcaml_prelude.ml`)** — Minimal compiler runtime (arity packs `__xc_0..12`, core `Option`/`Result`/fixed-width integer representations, and thin OS/Unix/Domain primitives in `rt::*`).
-2. **Tier 2 (`xcaml/stdlib/*.xc`)** — **18 cohesive `std::*` modules written directly in XCaml** and compiled by `xcamlc` into `xcaml_std.cmxa`:
+2. **Tier 2 (`xcaml/stdlib/*.xc`)** — **30 cohesive `std::*` modules written directly in XCaml** (many translated directly from Go's standard library) and compiled by `xcamlc` into `xcaml_std.cmxa`:
 
-| Module | What's Included |
-| --- | --- |
-| `std::option` | `is_some`, `is_none`, `unwrap_or`, `map`, `and_then`, `filter`, `ok_or` |
-| `std::result` | `is_ok`, `is_err`, `unwrap_or`, `map`, `map_err`, `and_then`, `to_option` |
-| `std::list` | `length`, `is_empty`, `head`, `tail`, `rev`, `append`, `concat`, `map`, `filter`, `flat_map`, `fold`, `for_each`, `any`, `all`, `find`, `contains`, `nth`, `sum`, `range`, `take`, `drop`, `zip`, `enumerate`, `sort`, `dedup` |
-| `std::string` | `length`, `is_empty`, `trim`, `split`, `join`, `contains`, `starts_with`, `ends_with`, `index_of`, `replace`, `slice`, `repeat`, `pad_left`, `pad_right`, `to_upper`, `to_lower`, `lines`, `to_int`, `to_float` |
-| `std::math` | `abs`, `min`, `max`, `clamp`, `pow`, `gcd`, `lcm`, `is_even`, `is_odd`, `sqrt`, `floor`, `ceil`, `sin`, `cos`, `log`, `exp`, `pi`, `e` |
-| `std::convert` | Checked & infallible conversions across `Int`, `Int64`, `UInt64`, `UInt32`, `Float`, `String` |
-| `std::path` | `join`, `basename`, `dirname`, `extension`, `is_absolute`, `normalize` |
-| `std::encoding` | Pure-XCaml `hex_encode`/`hex_decode`, RFC 4648 `base64_encode`/`base64_decode` |
-| `std::json` | Pure-XCaml recursive-descent `parse`, `stringify`, `Json` ADT (`JNull`, `JBool`, `JNumber`, `JString`, `JArray`, `JObject`), `get`, `as_string`, `as_number`, `as_bool`, `as_array` |
-| `std::collections` | Mutable `HashMap` (`map_new`, `map_set`, `map_get`, `map_has`, `map_remove`, `map_keys`, `map_len`) and `StringBuilder` (`sb_new`, `sb_push`, `sb_to_string`) |
-| `std::io` | `println`, `print`, `eprintln`, `read_line`, `read_all_stdin` |
-| `std::fs` | `read_to_string`, `write_string`, `append_string`, `exists`, `is_dir`, `list_dir`, `mkdir_all`, `copy_file`, `remove_file` |
-| `std::env` | `args`, `get`, `get_or`, `cwd`, `temp_dir`, `home_dir`, `os_name` |
-| `std::time` | `now_unix_secs`, `now_unix_millis`, `monotonic_ms`, `elapsed_ms`, `sleep_ms` |
-| `std::process` | `run`, `capture` (stdout + exit code), `exit` |
-| `std::net` | TCP client/server (`tcp_connect`, `tcp_listen`, `tcp_accept`, `tcp_read`, `tcp_read_all`, `tcp_write`, `tcp_close`, `tcp_close_listener`) + pure-XCaml `http_get` |
-| `std::sync` | Native OCaml 5.5 multicore `Domain` (`spawn`, `join`), `Atomic` (`atomic_new`, `atomic_get`, `atomic_set`, `atomic_fetch_add`), `Mutex` (`mutex_new`, `mutex_lock`, `mutex_unlock`, `mutex_with`) |
-| `std::testing` | `assert_true`, `assert_eq`, `assert_ne`, `assert_ok`, `assert_err`, `fail` |
+| Module | Go Equivalent | What's Included |
+| --- | --- | --- |
+| `std::crypto` | `crypto/sha256`, `hmac`, `subtle`, `rand` | Pure-XCaml FIPS 180-4 `sha256_bytes`/`sha256_hex`, RFC 2104 `hmac_sha256_bytes`/`hmac_sha256_hex`, `constant_time_eq`, `random_bytes`/`random_hex`, `uuid_v4` |
+| `std::hash` | `hash/fnv`, `crc32`, `adler32` | Pure-XCaml `fnv1a_32`, `fnv1a_64`, IEEE `crc32_ieee`, RFC 1950 `adler32` |
+| `std::bytes` | `bytes` / `encoding/binary` | Byte sequences, `xor`, `index_byte`, big/little-endian codecs (`put_u16/u32/u64_be/le`, `get_u16/u32/u64_be/le`) |
+| `std::url` | `net/url` | RFC 3986 `parse`, `to_string`, `effective_port`, `query_escape`/`query_unescape`, `parse_query`/`encode_query` |
+| `std::http` | `net/http` | Pure-XCaml HTTP/1.1 client & server (`get`, `post`, `request`, `serve_once`, `parse_request`, `parse_response`, `format_response`, `json_response`, `header_get`) |
+| `std::json` | `encoding/json` | Pure-XCaml recursive-descent `parse`, `stringify`, `Json` ADT, `get`, `as_string`, `as_number`, `as_bool`, `as_array` |
+| `std::csv` | `encoding/csv` | Pure-XCaml RFC 4180 `parse`, `parse_with_delimiter`, `stringify`, `stringify_row` |
+| `std::encoding` | `encoding/hex`, `base64` | Pure-XCaml `hex_encode`/`hex_decode`, RFC 4648 `base64_encode`/`base64_decode` |
+| `std::regex` | `regexp` | Pure-XCaml regex engine (`compile`, `is_match`, `find`, `find_all`, `replace_all`, `split`) |
+| `std::flag` | `flag` | CLI argument parser (`parse`, `get_string`, `get_int`, `get_bool`, `has`, `args`) |
+| `std::fmt` | `fmt` | `sprintf` (`%s`, `%d`, `%f`, `%b`, `%x`, `%X`, `%q`, `%%`), `printf`, `println_fmt`, `quote` |
+| `std::log` | `log` / `log/slog` | Structured logger (`new_logger`, `set_level`, `debug`/`info`/`warn`/`error`, `log_fields`) |
+| `std::rand` | `math/rand/v2` | SplitMix64 + XorShift64\* PRNG (`new_rng`, `from_time`, `next_u64`, `int_range`, `next_float`, `shuffle`, `choose`) |
+| `std::sort` | `sort` / `slices` | `sort_ints`, `sort_floats`, `sort_strings`, `sort_by`, `is_sorted_ints`, `binary_search_int`, `binary_search_by`, `compact` |
+| `std::list` | `slices` | `length`, `head`, `tail`, `rev`, `append`, `concat`, `map`, `filter`, `flat_map`, `fold`, `any`, `all`, `find`, `sum`, `range`, `take`, `drop`, `zip`, `enumerate`, `sort`, `dedup` |
+| `std::string` | `strings` / `strconv` | `length`, `trim`, `split`, `join`, `contains`, `starts_with`, `ends_with`, `index_of`, `replace`, `slice`, `repeat`, `pad_left`, `pad_right`, `to_upper`, `to_lower`, `lines`, `to_int`, `to_float` |
+| `std::math` | `math` | `abs`, `min`, `max`, `clamp`, `pow`, `gcd`, `lcm`, `sqrt`, `floor`, `ceil`, `sin`, `cos`, `log`, `exp`, `pi`, `e` |
+| `std::convert` | `strconv` | Checked & infallible conversions across `Int`, `Int64`, `UInt64`, `UInt32`, `Float`, `String` |
+| `std::path` | `path/filepath` | `join`, `basename`, `dirname`, `extension`, `is_absolute`, `normalize` |
+| `std::collections` | `maps` | Mutable `HashMap` (`new_map`, `insert`, `get`, `contains`, `remove`, `keys`, `entries`, `length`) |
+| `std::io` | `io` | `println`, `print`, `eprintln`, `read_line` |
+| `std::fs` | `os` | `read_to_string`, `write_string`, `append_string`, `exists`, `is_dir`, `list_dir`, `mkdir_all`, `copy_file`, `remove_file` |
+| `std::env` | `os` | `args`, `get`, `get_or`, `cwd`, `temp_dir`, `home_dir`, `os_name` |
+| `std::time` | `time` | `now_unix_secs`, `now_unix_millis`, `monotonic_ms`, `elapsed_ms`, `sleep_ms` |
+| `std::process` | `os/exec` | `run`, `capture` (stdout + exit code), `exit` |
+| `std::net` | `net` | TCP client/server (`tcp_connect`, `tcp_listen`, `tcp_accept`, `tcp_read`, `tcp_read_all`, `tcp_write`, `tcp_close`) + `http_get` |
+| `std::sync` | `sync` | Native OCaml 5.5 multicore `Domain` (`spawn`, `join`), `Atomic`, `Mutex` |
+| `std::option` / `std::result` / `std::testing` | `errors` / `testing` | Combinators for `Option`/`Result` and test assertions |
 
 ---
 

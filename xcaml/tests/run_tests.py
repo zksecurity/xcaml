@@ -898,6 +898,223 @@ fn main() {
         )
         assert_eq(out.strip(), "srv-ok|ECHO:ping-xcaml")
 
+    print("\n=== 8. Go-Translated Standard Library Modules (crypto, hash, bytes, url, http, csv, regex, flag, fmt, log, rand, sort) ===")
+
+    @test("stdlib: std::crypto FIPS 180-4 SHA-256, RFC 2104 HMAC-SHA256, subtle & uuid_v4")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_crypto",
+            """
+            use std::crypto;
+            use std::result;
+
+            fn main() {
+                let h_empty = crypto::sha256_hex("");
+                let h_abc = crypto::sha256_hex("abc");
+                let mac = crypto::hmac_sha256_hex("key", "The quick brown fox jumps over the lazy dog");
+                let ct1 = crypto::constant_time_eq(h_abc, h_abc);
+                let ct2 = crypto::constant_time_eq(h_abc, h_empty);
+                let r1 = result::unwrap_or(crypto::random_hex(16), "");
+                let r2 = result::unwrap_or(crypto::random_hex(16), "");
+                let u = result::unwrap_or(crypto::uuid_v4(), "");
+                println(h_empty);
+                println(h_abc);
+                println(mac);
+                println(bool_to_string(ct1) ++ "|" ++ bool_to_string(ct2)
+                    ++ "|" ++ int_to_string(string_length(r1))
+                    ++ "|" ++ bool_to_string(r1 != r2)
+                    ++ "|" ++ int_to_string(string_length(u))
+                    ++ "|" ++ char_to_string(rt::str_get(u, 14)));
+            }
+            """,
+        )
+        lines = out.strip().splitlines()
+        assert_eq(lines[0], "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+        assert_eq(lines[1], "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        assert_eq(lines[2], "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8")
+        assert_eq(lines[3], "true|false|32|true|36|4")
+
+    @test("stdlib: std::hash (IEEE CRC-32, Adler-32, FNV-1a 32/64) & std::bytes endian codecs")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_hash_bytes",
+            """
+            use std::hash;
+            use std::bytes;
+            use std::encoding;
+            use std::option;
+
+            fn main() {
+                let crc = hash::crc32_ieee("123456789");
+                let adl = hash::adler32("Wikipedia");
+                let f32 = hash::fnv1a_32("foobar");
+                let f64 = hash::fnv1a_64("foobar");
+
+                let b32 = bytes::put_u32_be(0xdeadbeefu32);
+                let r32 = option::unwrap_or(bytes::get_u32_be(b32, 0), 0u32);
+                let b64 = bytes::put_u64_le(0x0102030405060708u64);
+                let r64 = option::unwrap_or(bytes::get_u64_le(b64, 0), 0u64);
+                let b16 = bytes::put_u16_be(0x1234);
+                let r16 = option::unwrap_or(bytes::get_u16_be(b16, 0), 0);
+
+                println(bool_to_string(crc == 0xcbf43926u32)
+                    ++ "|" ++ bool_to_string(adl == 0x11e60398u32)
+                    ++ "|" ++ bool_to_string(f32 == 0xbf9cf968u32)
+                    ++ "|" ++ bool_to_string(f64 == 0x85944171f73967e8u64)
+                    ++ "|" ++ encoding::hex_encode(b32)
+                    ++ "|" ++ bool_to_string(r32 == 0xdeadbeefu32)
+                    ++ "|" ++ bool_to_string(r64 == 0x0102030405060708u64)
+                    ++ "|" ++ int_to_string(r16));
+            }
+            """,
+        )
+        assert_eq(out.strip(), "true|true|true|true|deadbeef|true|true|4660")
+
+    @test("stdlib: std::url RFC 3986 & std::http live HTTP/1.1 server + client round-trip")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_url_http",
+            """
+            use std::url;
+            use std::http;
+            use std::net;
+            use std::sync;
+            use std::option;
+
+            fn main() {
+                let parsed_url = match url::parse("https://api.example.com:8443/v1/items?q=hello+world&tag=a%26b#top") {
+                    Ok(u) => u.scheme ++ "|" ++ u.host ++ "|" ++ int_to_string(url::effective_port(u))
+                        ++ "|" ++ u.path ++ "|" ++ u.fragment,
+                    Err(e) => "URL-ERR:" ++ e,
+                };
+                let q_str = match url::parse_query("q=hello+world&tag=a%26b") {
+                    Ok(kvs) => url::encode_query(kvs),
+                    Err(e) => "Q-ERR:" ++ e,
+                };
+
+                let http_res = match net::tcp_listen("127.0.0.1", 0) {
+                    Err(e) => "LISTEN-ERR:" ++ e,
+                    Ok(bound) => {
+                        let listener = bound.listener;
+                        let port = bound.port;
+                        let server = sync::spawn(() => {
+                            let _ = http::serve_once(listener, (req) => {
+                                http::json_response(200, "{\\"method\\":\\"" ++ req.method ++ "\\",\\"path\\":\\"" ++ req.path ++ "\\"}")
+                            });
+                            net::tcp_close_listener(listener);
+                            "ok"
+                        });
+                        let target = "http://127.0.0.1:" ++ int_to_string(port) ++ "/ping?x=1";
+                        let client_out = match http::get(target) {
+                            Ok(resp) => int_to_string(resp.status) ++ "|" ++ option::unwrap_or(http::header_get(resp.headers, "content-type"), "?") ++ "|" ++ resp.body,
+                            Err(e) => "GET-ERR:" ++ e,
+                        };
+                        let _ = sync::join(server);
+                        client_out
+                    },
+                };
+                println(parsed_url);
+                println(q_str);
+                println(http_res);
+            }
+            """,
+        )
+        lines = out.strip().splitlines()
+        assert_eq(lines[0], "https|api.example.com|8443|/v1/items|top")
+        assert_eq(lines[1], "q=hello+world&tag=a%26b")
+        assert_eq(lines[2], '200|application/json; charset=utf-8|{"method":"GET","path":"/ping?x=1"}')
+
+    @test("stdlib: std::csv RFC 4180 & std::regex compile/match/find_all/replace/split")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_csv_regex",
+            """
+            use std::csv;
+            use std::regex;
+            use std::list;
+            use std::string;
+
+            fn main() {
+                let raw_csv = "name,note\\n\\"Alice, A.\\",\\"says \\"\\"hi\\"\\"\\"\\nBob,plain";
+                let csv_out = match csv::parse(raw_csv) {
+                    Ok(rows) => int_to_string(list::length(rows)) ++ "|" ++ csv::stringify(rows),
+                    Err(e) => "CSV-ERR:" ++ e,
+                };
+
+                let re_out = match (regex::compile("^[a-z]+-[0-9]+$"), regex::compile("\\\\d+"), regex::compile("[,;]\\\\s*")) {
+                    (Ok(r_id), Ok(r_num), Ok(r_sep)) => {
+                        let m1 = regex::is_match(r_id, "xcaml-2026");
+                        let m2 = regex::is_match(r_id, "XCAML-2026");
+                        let nums = list::map(regex::find_all(r_num, "a12 b345 c6"), (m) => m.text);
+                        let rep = regex::replace_all(r_num, "v1.20.3", "#");
+                        let parts = regex::split(r_sep, "one, two;  three");
+                        bool_to_string(m1) ++ "|" ++ bool_to_string(m2)
+                            ++ "|" ++ string::join("-", nums)
+                            ++ "|" ++ rep
+                            ++ "|" ++ string::join("/", parts)
+                    },
+                    _ => "RE-ERR",
+                };
+                println(csv_out);
+                println(re_out);
+            }
+            """,
+        )
+        lines = out.strip().splitlines()
+        assert_eq(lines[0], '3|name,note')
+        assert_eq(lines[1], '"Alice, A.","says ""hi"""')
+        assert_eq(lines[2], 'Bob,plain')
+        assert_eq(lines[3], "true|false|12-345-6|v#.#.#|one/two/three")
+
+    @test("stdlib: std::flag, std::fmt, std::log, std::rand, and std::sort")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_flag_fmt_log_rand_sort",
+            """
+            use std::flag;
+            use std::fmt;
+            use std::log;
+            use std::rand;
+            use std::sort;
+            use std::string;
+
+            fn main() {
+                let f = flag::parse(["--host=127.0.0.1", "-p", "8080", "-v", "run", "--", "--raw"], ["v"]);
+                let host = flag::get_string(f, "host", "0.0.0.0");
+                let port = flag::get_int(f, "p", 80);
+                let verb = flag::get_bool(f, "v", false);
+                let pos = string::join(",", flag::args(f));
+
+                let s = fmt::sprintf("%s:%d hex=0x%x q=%q 100%%", [fmt::Str(host), fmt::IntVal(port), fmt::IntVal(255), fmt::Str("ok")]);
+                let entry = log::format_entry("srv", log::Info, "started", [("port", "8080")]);
+
+                let r1 = rand::new_rng(42);
+                let r2 = rand::new_rng(42);
+                let same_rand = rand::next_u64(r1) == rand::next_u64(r2);
+                let in_range = rand::int_range(r1, 10, 20);
+
+                let sorted = sort::sort_ints([5, 2, 9, 2, 1]);
+                let compacted = sort::compact(sorted);
+                let bs_hit = match sort::binary_search_int(compacted, 5) { Ok(i) => i, Err(_) => -1 };
+                let bs_miss = match sort::binary_search_int(compacted, 4) { Ok(_) => -1, Err(i) => i };
+
+                println(host ++ "|" ++ int_to_string(port) ++ "|" ++ bool_to_string(verb) ++ "|" ++ pos);
+                println(s);
+                println(entry);
+                println(bool_to_string(same_rand)
+                    ++ "|" ++ bool_to_string(in_range >= 10 && in_range < 20)
+                    ++ "|" ++ bool_to_string(sort::is_sorted_ints(compacted))
+                    ++ "|" ++ int_to_string(bs_hit)
+                    ++ "|" ++ int_to_string(bs_miss));
+            }
+            """,
+        )
+        lines = out.strip().splitlines()
+        assert_eq(lines[0], "127.0.0.1|8080|true|run,--raw")
+        assert_eq(lines[1], '127.0.0.1:8080 hex=0xff q="ok" 100%')
+        assert_eq(lines[2], 'level=INFO logger=srv msg="started" port="8080"')
+        assert_eq(lines[3], "true|true|true|2|2")
+
     print(f"\nSummary: {passed} passed, {failed} failed")
     sys.exit(1 if failed else 0)
 

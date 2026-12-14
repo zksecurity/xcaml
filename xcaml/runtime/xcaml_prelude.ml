@@ -218,8 +218,57 @@ module Xc_rt = struct
   let bit_and (Xc_pack2 (a, b)) = a land b
   let bit_or (Xc_pack2 (a, b)) = a lor b
   let bit_xor (Xc_pack2 (a, b)) = a lxor b
+  let bit_not (Xc_pack1 a) = lnot a
   let bit_shl (Xc_pack2 (a, n)) = a lsl n
   let bit_shr (Xc_pack2 (a, n)) = a lsr n
+
+  (* Exact 32-bit unsigned bitwise ops (FIPS 180-4 SHA-256, CRC32, FNV-32) *)
+  let u32_of_int (Xc_pack1 n) = Xc_u32 (Stdlib.Int32.of_int n)
+  let u32_to_int (Xc_pack1 (Xc_u32 a)) = Xc_uint32.to_int (Xc_u32 a)
+  let u32_and (Xc_pack2 (Xc_u32 a, Xc_u32 b)) = Xc_u32 (Stdlib.Int32.logand a b)
+  let u32_or (Xc_pack2 (Xc_u32 a, Xc_u32 b)) = Xc_u32 (Stdlib.Int32.logor a b)
+  let u32_xor (Xc_pack2 (Xc_u32 a, Xc_u32 b)) = Xc_u32 (Stdlib.Int32.logxor a b)
+  let u32_not (Xc_pack1 (Xc_u32 a)) = Xc_u32 (Stdlib.Int32.lognot a)
+  let u32_shl (Xc_pack2 (Xc_u32 a, n)) = Xc_u32 (Stdlib.Int32.shift_left a n)
+  let u32_shr (Xc_pack2 (Xc_u32 a, n)) = Xc_u32 (Stdlib.Int32.shift_right_logical a n)
+  let u32_rotr (Xc_pack2 (Xc_u32 a, n)) =
+    Xc_u32 (Stdlib.Int32.logor (Stdlib.Int32.shift_right_logical a n) (Stdlib.Int32.shift_left a (32 - n)))
+
+  (* Exact 64-bit unsigned bitwise ops (FNV-64, xorshift64*, binary codecs) *)
+  let u64_of_int (Xc_pack1 n) = Xc_u64 (Stdlib.Int64.of_int n)
+  let u64_to_int (Xc_pack1 (Xc_u64 a)) = Stdlib.Int64.to_int a
+  let u64_and (Xc_pack2 (Xc_u64 a, Xc_u64 b)) = Xc_u64 (Stdlib.Int64.logand a b)
+  let u64_or (Xc_pack2 (Xc_u64 a, Xc_u64 b)) = Xc_u64 (Stdlib.Int64.logor a b)
+  let u64_xor (Xc_pack2 (Xc_u64 a, Xc_u64 b)) = Xc_u64 (Stdlib.Int64.logxor a b)
+  let u64_not (Xc_pack1 (Xc_u64 a)) = Xc_u64 (Stdlib.Int64.lognot a)
+  let u64_shl (Xc_pack2 (Xc_u64 a, n)) = Xc_u64 (Stdlib.Int64.shift_left a n)
+  let u64_shr (Xc_pack2 (Xc_u64 a, n)) = Xc_u64 (Stdlib.Int64.shift_right_logical a n)
+  let u64_rotr (Xc_pack2 (Xc_u64 a, n)) =
+    Xc_u64 (Stdlib.Int64.logor (Stdlib.Int64.shift_right_logical a n) (Stdlib.Int64.shift_left a (64 - n)))
+
+  (* O(1) mutable array primitives for stdlib algorithms *)
+  let arr_make (Xc_pack2 (n, init)) = Stdlib.Array.make n init
+  let arr_length (Xc_pack1 a) = Stdlib.Array.length a
+  let arr_get (Xc_pack2 (a, i)) = Stdlib.Array.get a i
+  let arr_set (Xc_pack3 (a, i, v)) = Stdlib.Array.set a i v
+  let arr_of_list (Xc_pack1 xs) = Stdlib.Array.of_list xs
+  let arr_to_list (Xc_pack1 a) = Stdlib.Array.to_list a
+
+  (* OS cryptographic randomness (/dev/urandom) *)
+  let os_random_bytes (Xc_pack1 n) =
+    if n <= 0 then Ok ""
+    else
+      try
+        let ic = Stdlib.open_in_bin "/dev/urandom" in
+        let s = Stdlib.really_input_string ic n in
+        Stdlib.close_in ic;
+        Ok s
+      with Sys_error msg -> Err msg
+
+  (* String comparison & hex formatting helpers *)
+  let str_compare (Xc_pack2 (a, b)) = Stdlib.String.compare a b
+  let int_to_hex (Xc_pack1 n) = Stdlib.Printf.sprintf "%x" n
+  let int_to_hex_upper (Xc_pack1 n) = Stdlib.Printf.sprintf "%X" n
 
   (* Float math primitives *)
   let math_sqrt (Xc_pack1 x) = Stdlib.sqrt x
