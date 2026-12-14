@@ -36,5 +36,8 @@ To make tracking future OCaml 5.x releases straightforward:
    make -C testsuite one DIR=tests/basic
    ```
 4. **Track modifications to upstream files:**
-   - Currently modified upstream files: *none* (pure additive `xcaml/`, `docs/`, `examples/`, `.github/workflows/xcaml-ci.yml`, `.gitignore`).
-   - Update this list whenever an upstream file is patched.
+   All upstream modifications are strictly opt-in (gated by `xc_*` runtime flags defaulting to `false` or `[@xcaml.*]` attributes) so upstream OCaml `.ml`/`.mli` compilation and `ocaml/testsuite/` remain 100% unaffected (see [RFC 0006](rfcs/0006-ocaml-compiler-fork-extensions.md)):
+   - `ocaml/typing/types.mli`, `ocaml/typing/types.ml`: Opt-in unifier constraint provenance table recorded in `link_type` (`xc_provenance_enabled`, `xc_current_loc`, `xc_reset_provenance`, `xc_lookup_provenance`).
+   - `ocaml/typing/typemod.mli`, `ocaml/typing/typemod.ml`: Opt-in multi-error typecheck recovery in `type_structure` (`xc_recover_errors`, `xc_reset_errors`, `xc_get_errors`, `xc_poison_env_for_item`).
+   - `ocaml/typing/typecore.mli`, `ocaml/typing/typecore.ml`: `Xcaml_error of string * string` plus attribute-gated `[@xcaml.binop]`, `[@xcaml.unop]`, `[@xcaml.eq]`/`[@xcaml.neq]` (`E0025`), `[@xcaml.method]` (`E0026`), `[@xcaml.show]`/`[@xcaml.println]`/`[@xcaml.dbg]`, `Types.xc_current_loc` tracking, and `type_approx` guard.
+   - `ocaml/lambda/simplif.ml`: `xc_eliminate_packs` pass eliminating `Xc_pack2..12` minor-heap allocations via beta-elimination and worker/wrapper uncurrying.

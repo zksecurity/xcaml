@@ -795,12 +795,42 @@ let undo_change = function
 type snapshot = changes ref * int
 let last_snapshot = Local_store.s_ref 0
 
+let xc_provenance_enabled = ref false
+let xc_current_loc = ref Location.none
+let xc_provenance_table : (int, Location.t * type_expr) Hashtbl.t = Hashtbl.create 256
+let xc_reset_provenance () =
+  Hashtbl.clear xc_provenance_table;
+  xc_current_loc := Location.none
+let xc_lookup_provenance ty =
+  match Hashtbl.find_opt xc_provenance_table ty.id with
+  | Some _ as hit -> hit
+  | None -> Hashtbl.find_opt xc_provenance_table (repr ty).id
+
 let log_type ty =
   if ty.id <= !last_snapshot then log_change (Ctype (ty, ty.desc))
 let link_type ty ty' =
   let ty = repr ty in
   let ty' = repr ty' in
   if ty == ty' then () else begin
+  if !xc_provenance_enabled then begin
+    match ty.desc, ty'.desc with
+    | Tvar _, Tvar _ ->
+        (* Propagate provenance across multi-hop Tvar -> Tvar links *)
+        (match Hashtbl.find_opt xc_provenance_table ty.id,
+               Hashtbl.find_opt xc_provenance_table ty'.id with
+         | Some p, None -> Hashtbl.replace xc_provenance_table ty'.id p
+         | None, Some p -> Hashtbl.replace xc_provenance_table ty.id p
+         | _ -> ())
+    | Tvar _, _ ->
+        let cur = !xc_current_loc in
+        if cur <> Location.none && not cur.Location.loc_ghost then begin
+          if not (Hashtbl.mem xc_provenance_table ty.id) then
+            Hashtbl.replace xc_provenance_table ty.id (cur, ty');
+          if not (Hashtbl.mem xc_provenance_table ty'.id) then
+            Hashtbl.replace xc_provenance_table ty'.id (cur, ty')
+        end
+    | _ -> ()
+  end;
   log_type ty;
   let desc = ty.desc in
   Transient_expr.set_desc ty (Tlink ty');

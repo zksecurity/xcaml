@@ -498,7 +498,26 @@ let of_typecore_error ~provenance loc env err : t =
                               ["use `int_to_string(...)` to convert an Int to a String"]
                             else []
                           in
-                          ("mismatched types", [], conv_help)
+                          (* #3 Deep unifier constraint provenance *)
+                          let unifier_spans =
+                            let check_ty ty label_prefix =
+                              match Types.xc_lookup_provenance ty with
+                              | Some (ploc, pty)
+                                when ploc <> Location.none
+                                     && not ploc.Location.loc_ghost
+                                     && (ploc.loc_start.pos_fname <> loc.loc_start.pos_fname
+                                         || ploc.loc_start.pos_lnum <> loc.loc_start.pos_lnum) ->
+                                  let ps = Xcaml_type_print.string_of_type_expr pty in
+                                  [{ span_loc = ploc;
+                                     span_label = Printf.sprintf "%s %s here" label_prefix ps;
+                                     span_primary = false }]
+                              | _ -> []
+                            in
+                            match check_ty exp_ty "expected type was constrained to" with
+                            | [] -> check_ty got_ty "value type was constrained to"
+                            | sp -> sp
+                          in
+                          ("mismatched types", unifier_spans, conv_help)
                     in
                     { code = Some "E0012";
                       severity = Error;
@@ -520,6 +539,21 @@ let of_typecore_error ~provenance loc env err : t =
               spans = [{ span_loc = loc; span_label = "type mismatch here"; span_primary = true }];
               notes = []; helps = []; suggestions = [] }
       end
+  | Typecore.Xcaml_error (code, msg) ->
+      let helps =
+        if code = "E0025" then
+          ["compare specific data fields instead of function closures"]
+        else if code = "E0026" then
+          ["check the method name, or import its defining module and call `mod::fn(x, ...)`"]
+        else []
+      in
+      { code = Some code;
+        severity = Error;
+        message = msg;
+        spans = [{ span_loc = loc; span_label = msg; span_primary = true }];
+        notes = [];
+        helps;
+        suggestions = [] }
   | Typecore.Apply_non_function { func_ty; _ } ->
       let ty_s = Xcaml_type_print.string_of_type_expr func_ty in
       { code = Some "E0014";
@@ -1009,6 +1043,24 @@ expect an `xcaml.toml` file in the current directory or a parent directory.
 
 A `match` expression does not cover all possible values of the scrutinee type.
 Add arms for the uncovered constructors or a catch-all `_ => ...` arm.
+|}
+  | "E0025" -> Some
+{|E0025: Cannot compare function values for equality
+
+XCaml rejects `==` and `!=` on function closures (and records/variants containing
+function closures) at compile time instead of crashing at runtime.
+
+Fix: Compare concrete data values or fields rather than function values.
+|}
+  | "E0026" -> Some
+{|E0026: Method not found on receiver type
+
+Type-directed method calls (`x.method(args)`) resolve `method` in the module
+defining `x`'s inferred type (e.g. `String` -> `std::text::string`,
+`List<T>` -> `std::collections::list`, `Vec<T>` -> `std::collections::vec`,
+or the module declaring a user-defined record/ADT).
+
+Fix: Check the method spelling or call the function directly with `mod::fn(x, ...)`.
 |}
   | "W0002" -> Some
 {|W0002: Unreachable pattern arm

@@ -94,14 +94,13 @@ pub fn parse_query(raw: String) -> Result<List<(String, String)>, String> {
     if rt::str_len(raw) == 0 {
         Ok([])
     } else {
-        let pairs = string::split(raw, '&');
-        parse_query_pairs(pairs, [])
+        parse_query_pairs(raw.split('&'), [])
     }
 }
 
 fn parse_query_pairs(pairs: List<String>, acc: List<(String, String)>) -> Result<List<(String, String)>, String> {
     match pairs {
-        [] => Ok(list::rev(acc)),
+        [] => Ok(acc.rev()),
         [part, ...rest] => {
             if rt::str_len(part) == 0 {
                 parse_query_pairs(rest, acc)
@@ -128,7 +127,7 @@ fn parse_query_pairs(pairs: List<String>, acc: List<(String, String)>) -> Result
 
 /// Encode `(key, value)` pairs into a `k1=v1&k2=v2` query string (Go `url.Values.Encode`).
 pub fn encode_query(params: List<(String, String)>) -> String {
-    let encoded = list::map(params, (kv) => {
+    let encoded = params.map((kv) => {
         let (k, v) = kv;
         query_escape(k) ++ "=" ++ query_escape(v)
     });
@@ -137,7 +136,7 @@ pub fn encode_query(params: List<(String, String)>) -> String {
 
 /// Parse a URL string into structured fields (Go `url.Parse`).
 pub fn parse(raw: String) -> Result<Url, String> {
-    let trimmed = string::trim(raw);
+    let trimmed = raw.trim();
     if rt::str_len(trimmed) == 0 {
         Err("empty URL")
     } else {

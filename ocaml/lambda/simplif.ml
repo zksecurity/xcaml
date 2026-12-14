@@ -946,9 +946,196 @@ let simplify_local_functions lam =
    + emission of tailcall annotations, if needed
 *)
 
+(* ====================================================================== *)
+(* XCaml #4: Zero-Allocation Uncurried Multi-Arg Pack Elimination         *)
+(* Eliminates immutable tuple/pack block allocations (`Xc_pack2..12`) via *)
+(* (1) pack beta-reduction and (2) worker/wrapper uncurrying for direct   *)
+(* and recursive calls. Preserves exact OCaml evaluation order & ABI.     *)
+(* ====================================================================== *)
+
+let xc_only_field_accesses (p : Ident.t) (lam : lambda) : int option =
+  let ok = ref true in
+  let max_idx = ref (-1) in
+  let rec visit = function
+    | Lvar id when Ident.same id p -> ok := false
+    | Lprim (Pfield (i, _, _), [Lvar id], _) when Ident.same id p ->
+        if i >= 0 && i < 12 then begin
+          if i > !max_idx then max_idx := i
+        end else
+          ok := false
+    | e ->
+        if !ok then Lambda.iter_head_constructor visit e
+  in
+  visit lam;
+  if !ok && !max_idx >= 0 then Some (!max_idx + 1) else None
+
+let xc_subst_fields (p : Ident.t) (vars : Ident.t array) (lam : lambda) : lambda =
+  let rec go = function
+    | Lprim (Pfield (i, _, _), [Lvar id], _) when Ident.same id p && i >= 0 && i < Array.length vars ->
+        Lvar vars.(i)
+    | e -> Lambda.shallow_map go e
+  in
+  go lam
+
+let xc_check_packed_call_arity (f : Ident.t) (min_arity : int) (lam : lambda) : int option =
+  let found : int option ref = ref None in
+  let conflict = ref false in
+  let rec visit = function
+    | Lapply { ap_func = Lvar id; ap_args = [Lprim (Pmakeblock (0, Immutable, _), args, _)]; _ }
+      when Ident.same id f ->
+        let n = List.length args in
+        if n >= min_arity && n >= 2 && n <= 12 then begin
+          match !found with
+          | None -> found := Some n
+          | Some prev -> if prev <> n then conflict := true
+        end else
+          conflict := true;
+        List.iter visit args
+    | e ->
+        if not !conflict then Lambda.iter_head_constructor visit e
+  in
+  visit lam;
+  if !conflict then None else !found
+
+let xc_rewrite_packed_calls (f : Ident.t) (worker : Ident.t) (arity : int) (lam : lambda) : lambda =
+  let rec go = function
+    | Lapply ({ ap_func = Lvar id; ap_args = [Lprim (Pmakeblock (0, Immutable, _), args, _)]; _ } as ap)
+      when Ident.same id f && List.length args = arity ->
+        Lapply { ap with ap_func = Lvar worker; ap_args = List.map go args }
+    | e -> Lambda.shallow_map go e
+  in
+  go lam
+
+let rec xc_eliminate_packs (lam : lambda) : lambda =
+  match lam with
+  (* Rule 1: Pack beta-elimination: let p = makeblock(0, [e0; ...; ek]) in body *)
+  | Llet (_str, _k, p, Lprim (Pmakeblock (0, Immutable, _), args, _), body)
+    when List.length args >= 2 && List.length args <= 12 ->
+      let args = List.map xc_eliminate_packs args in
+      let body = xc_eliminate_packs body in
+      (match xc_only_field_accesses p body with
+       | Some needed when needed <= List.length args ->
+           let vars = Array.init (List.length args) (fun i ->
+             Ident.create_local (Printf.sprintf "xc_arg%d" i)
+           ) in
+           let body' = xc_subst_fields p vars body in
+           (* Bind in reverse order to preserve OCaml right-to-left evaluation of Pmakeblock args *)
+           let pairs = List.mapi (fun i arg -> (vars.(i), arg)) args in
+           List.fold_left (fun acc (v, arg) ->
+             Llet (Strict, Pgenval, v, arg, acc)
+           ) body' pairs
+       | _ ->
+           Llet (_str, _k, p, Lprim (Pmakeblock (0, Immutable, None), args, Loc_unknown), body))
+
+  (* Rule 2a: Worker/wrapper uncurrying for non-recursive multi-arg functions *)
+  | Llet (str, k, f, Lfunction ({ kind = Curried; params = [(p, Pgenval)]; body = fbody; _ } as lf), cont) ->
+      let fbody = xc_eliminate_packs fbody in
+      let cont = xc_eliminate_packs cont in
+      (match xc_only_field_accesses p fbody with
+       | Some min_arity ->
+           (match xc_check_packed_call_arity f min_arity cont with
+            | Some arity ->
+                let worker = Ident.create_local (Ident.name f ^ "__xc_u") in
+                let vars = Array.init arity (fun i ->
+                  Ident.create_local (Printf.sprintf "xc_p%d" i)
+                ) in
+                let worker_params = Array.to_list (Array.map (fun v -> (v, Pgenval)) vars) in
+                let worker_body = xc_subst_fields p vars fbody in
+                let worker_fn =
+                  Lambda.lfunction ~kind:Curried ~params:worker_params
+                    ~return:lf.return ~body:worker_body ~attr:lf.attr ~loc:lf.loc
+                in
+                let wrap_p = Ident.create_local "xc_wp" in
+                let wrap_args = List.init arity (fun i ->
+                  Lprim (Pfield (i, Pointer, Immutable), [Lvar wrap_p], lf.loc)
+                ) in
+                let wrap_body =
+                  Lapply {
+                    ap_func = Lvar worker;
+                    ap_args = wrap_args;
+                    ap_loc = lf.loc;
+                    ap_tailcall = Default_tailcall;
+                    ap_inlined = Always_inline;
+                    ap_specialised = Default_specialise;
+                  }
+                in
+                let wrap_fn =
+                  Lambda.lfunction ~kind:Curried ~params:[(wrap_p, Pgenval)]
+                    ~return:lf.return ~body:wrap_body ~attr:lf.attr ~loc:lf.loc
+                in
+                let cont' = xc_rewrite_packed_calls f worker arity cont in
+                Llet (Strict, Pgenval, worker, worker_fn,
+                  Llet (str, k, f, wrap_fn, cont'))
+            | None ->
+                let lf' = Lambda.lfunction ~kind:lf.kind ~params:lf.params
+                  ~return:lf.return ~body:fbody ~attr:lf.attr ~loc:lf.loc in
+                Llet (str, k, f, lf', cont))
+       | None ->
+           let lf' = Lambda.lfunction ~kind:lf.kind ~params:lf.params
+             ~return:lf.return ~body:fbody ~attr:lf.attr ~loc:lf.loc in
+           Llet (str, k, f, lf', cont))
+
+  (* Rule 2b: Worker/wrapper uncurrying for recursive multi-arg functions (zero alloc on recursion!) *)
+  | Lletrec ([{ id = f; def = ({ kind = Curried; params = [(p, Pgenval)]; body = fbody; _ } as lf) }], cont) ->
+      let fbody = xc_eliminate_packs fbody in
+      let cont = xc_eliminate_packs cont in
+      (match xc_only_field_accesses p fbody with
+       | Some min_arity ->
+           let arity_opt =
+             match xc_check_packed_call_arity f min_arity fbody with
+             | Some n -> Some n
+             | None -> xc_check_packed_call_arity f min_arity cont
+           in
+           (match arity_opt with
+            | Some arity ->
+                let worker = Ident.create_local (Ident.name f ^ "__xc_u") in
+                let vars = Array.init arity (fun i ->
+                  Ident.create_local (Printf.sprintf "xc_p%d" i)
+                ) in
+                let worker_params = Array.to_list (Array.map (fun v -> (v, Pgenval)) vars) in
+                let worker_body =
+                  xc_rewrite_packed_calls f worker arity (xc_subst_fields p vars fbody)
+                in
+                let worker_def =
+                  Lambda.lfunction' ~kind:Curried ~params:worker_params
+                    ~return:lf.return ~body:worker_body ~attr:lf.attr ~loc:lf.loc
+                in
+                let wrap_p = Ident.create_local "xc_wp" in
+                let wrap_args = List.init arity (fun i ->
+                  Lprim (Pfield (i, Pointer, Immutable), [Lvar wrap_p], lf.loc)
+                ) in
+                let wrap_body =
+                  Lapply {
+                    ap_func = Lvar worker;
+                    ap_args = wrap_args;
+                    ap_loc = lf.loc;
+                    ap_tailcall = Default_tailcall;
+                    ap_inlined = Always_inline;
+                    ap_specialised = Default_specialise;
+                  }
+                in
+                let wrap_fn =
+                  Lambda.lfunction ~kind:Curried ~params:[(wrap_p, Pgenval)]
+                    ~return:lf.return ~body:wrap_body ~attr:lf.attr ~loc:lf.loc
+                in
+                let cont' = xc_rewrite_packed_calls f worker arity cont in
+                Lletrec ([{ id = worker; def = worker_def }],
+                  Llet (Strict, Pgenval, f, wrap_fn, cont'))
+            | None ->
+                let def' = Lambda.lfunction' ~kind:lf.kind ~params:lf.params
+                  ~return:lf.return ~body:fbody ~attr:lf.attr ~loc:lf.loc in
+                Lletrec ([{ id = f; def = def' }], cont))
+       | None ->
+           let def' = Lambda.lfunction' ~kind:lf.kind ~params:lf.params
+             ~return:lf.return ~body:fbody ~attr:lf.attr ~loc:lf.loc in
+           Lletrec ([{ id = f; def = def' }], cont))
+
+  | e -> Lambda.shallow_map xc_eliminate_packs e
+
 let simplify_lambda lam =
   let lam =
     lam
+    |> xc_eliminate_packs
     |> (if !Clflags.native_code || not !Clflags.debug
         then simplify_local_functions else Fun.id
        )

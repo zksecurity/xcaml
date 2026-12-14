@@ -458,40 +458,40 @@
       <div class="container">
         <div class="sec-head">
           <div class="sec-eyebrow">Batteries-Included Stdlib · Written in XCaml</div>
-          <h2>45 hierarchical <code>std::*</code> modules — Go &amp; Rust ergonomics, written in XCaml itself</h2>
-          <p class="sec-desc">XCaml's entire standard library lives in <code>stdlib/&lt;category&gt;/*.xc</code> across 13 namespaces and compiles with <code>xcamlc</code> into native code — covering AES-GCM, ChaCha20-Poly1305, DEFLATE/GZIP/ZLIB, TAR/ZIP, HTTP/1.1, JSON/CSV/Regex/Templates, Rust's <code>Vec</code>/<code>HashSet</code>/<code>Deque</code>/<code>Heap</code>/<code>iter</code>/<code>BufReader</code>, and multicore channels &amp; contexts.</p>
+          <h2>62 hierarchical <code>std::*</code> modules — Go &amp; Rust ergonomics, written in XCaml itself</h2>
+          <p class="sec-desc">XCaml's entire standard library lives in <code>stdlib/&lt;category&gt;/*.xc</code> across 13 namespaces and compiles with <code>xcamlc</code> into native code — covering AES-GCM, ChaCha20-Poly1305, SHA-256/SHA-512, X25519, Ed25519, X.509, BigInt, DEFLATE/GZIP/ZLIB, TAR/ZIP, PNG, HTTP/1.1 Router &amp; WebSocket, NetIP/MIME, JSON/CSV/TOML/XML/PEM/ASN.1, Rust's <code>Vec</code>/<code>HashSet</code>/<code>Deque</code>/<code>Heap</code>/unboxed <code>numarray</code>/<code>iter</code>, and multicore channels &amp; contexts.</p>
         </div>
 
         <div class="cards-3" style="margin-bottom: 24px;">
           <div class="card">
-            <span class="card-badge">std::crypto::*</span>
-            <h3>Modern Crypto &amp; Hashing</h3>
-            <p>Pure-XCaml <code>std::crypto::{sha256, aes, chacha, hash}</code>: FIPS 197 AES-GCM, RFC 8439 ChaCha20-Poly1305, SHA-256, HMAC, HKDF, PBKDF2, <code>uuid_v4</code>, CRC-32, FNV-1a.</p>
+            <span class="card-badge">std::crypto::* · std::math::bigint</span>
+            <h3>Symmetric, Asymmetric Crypto &amp; X.509</h3>
+            <p>Pure-XCaml AES-GCM, ChaCha20-Poly1305, SHA-256/384/512, HMAC, HKDF, PBKDF2, RFC 7748 X25519, RFC 8032 Ed25519, X.509 v3 DER/PEM certs, and arbitrary-precision <code>BigInt</code>.</p>
           </div>
           <div class="card">
             <span class="card-badge">std::collections::* · std::core::*</span>
-            <h3>Rust-Grade Collections &amp; Iterators</h3>
-            <p>Resizable <code>Vec&lt;T&gt;</code>, <code>HashMap</code>, <code>HashSet</code>, ring-buffer <code>Deque</code>, binary <code>Heap</code>, rich <code>Option</code>/<code>Result</code> combinators, and <code>std::core::iter</code> pipelines.</p>
+            <h3>Rust-Grade Collections &amp; Unboxed Arrays</h3>
+            <p>Resizable <code>Vec&lt;T&gt;</code>, <code>HashMap</code>, <code>HashSet</code>, ring-buffer <code>Deque</code>, binary <code>Heap</code>, contiguous unboxed <code>U32/U64/I64/F64Array</code>, and <code>std::core::iter</code> pipelines.</p>
           </div>
           <div class="card">
             <span class="card-badge">std::compress · std::archive · std::encoding::*</span>
-            <h3>Compression, Archives &amp; Formats</h3>
-            <p>RFC 1951 DEFLATE (LZ77 + Huffman), GZIP, ZLIB, POSIX ustar TAR, ZIP, JSON, RFC 4180 CSV, Hex, Base64, and binary endian codecs.</p>
+            <h3>Compression, Archives, Images &amp; Formats</h3>
+            <p>RFC 1951 DEFLATE, GZIP, ZLIB, TAR, ZIP, RGBA PNG, JSON, CSV, TOML, XML, Base64/Base32, PEM, ASN.1 DER, and binary endian codecs.</p>
           </div>
           <div class="card">
             <span class="card-badge">std::net::* · std::text::*</span>
-            <h3>Web, Regex, UTF-8 &amp; Templates</h3>
-            <p>HTTP/1.1 client &amp; server, RFC 3986 URLs, TCP sockets, pure-XCaml regex engine, strict RFC 3629 UTF-8, HTML escaping, and auto-escaping templates.</p>
+            <h3>HTTP Router, WebSocket, NetIP &amp; Templates</h3>
+            <p>HTTP/1.1 client &amp; server (<code>:param</code> Router, cookies, chunked), RFC 6455 WebSocket, IPv4/IPv6 CIDR, MIME multipart, regex, UTF-8, HTML, templates, and <code>tabwriter</code>.</p>
           </div>
           <div class="card">
-            <span class="card-badge">std::sync::*</span>
-            <h3>Multicore Channels, Locks &amp; Contexts</h3>
-            <p>OCaml 5.5 OS-thread <code>Domain</code>s, <code>WaitGroup</code>, <code>Once</code>, <code>RwLock</code>, Go-style buffered &amp; rendezvous channels, and cancellable/timeout contexts.</p>
+            <span class="card-badge">std::sync::* · OCaml 5.5 Fork</span>
+            <h3>Multicore Channels &amp; Direct Compiler Wins</h3>
+            <p>OS-thread <code>Domain</code>s, <code>WaitGroup</code>, <code>Once</code>, <code>RwLock</code>, buffered/rendezvous channels, plus type-directed <code>.method()</code> calls, structural <code>show()</code>/<code>dbg()</code>, and zero-alloc uncurrying.</p>
           </div>
           <div class="card">
             <span class="card-badge">std::io::* · std::os::* · std::math::*</span>
-            <h3>Buffered I/O, RFC 3339 Time &amp; OS</h3>
-            <p><code>BufReader</code>/<code>BufWriter</code>/<code>Scanner</code>, typed <code>Result</code> filesystem, subprocess capture, CLI flags, structured logging, RFC 3339 <code>DateTime</code>, and PRNG/sort.</p>
+            <h3>Buffered I/O, Globstar, RFC 3339 Time &amp; OS</h3>
+            <p><code>BufReader</code>/<code>BufWriter</code>, globstar <code>**</code> matching &amp; <code>walk</code>, typed <code>Result</code> filesystem, subprocess capture, CLI flags, structured logging, RFC 3339 <code>DateTime</code>, and PRNG/sort.</p>
           </div>
         </div>
 

@@ -214,6 +214,7 @@ type error =
   | Optional_poly_param of string
   | Cannot_unify_tfunctor_to_tarrow of Errortrace.unification_error
   | Cannot_omit_tfunctor_argument of Ident.Unscoped.t * type_expr
+  | Xcaml_error of string * string
 
 
 let not_principal fmt =
@@ -3591,6 +3592,10 @@ let could_be_functor env ty =
   | _ -> false
 
 let rec type_approx env sexp ty_expected =
+  if List.exists (fun a ->
+       let n = a.attr_name.txt in
+       String.length n >= 6 && String.sub n 0 6 = "xcaml.") sexp.pexp_attributes
+  then () else
   let loc = sexp.pexp_loc in
   match sexp.pexp_desc with
     Pexp_let (_, _, e) -> type_approx env e ty_expected
@@ -4223,6 +4228,440 @@ type 'ret constraint_arg =
     (** Whether the thing being constrained is a [Val_self] ident. *)
   }
 
+(* ====================================================================== *)
+(* XCaml Type-Directed Extensions (#2 Methods/Overloading, #3 Provenance, *)
+(* #5 Structural Show/Println/Dbg & Function Equality Rejection)          *)
+(* Only active when an expression carries an `[@xcaml.*]` attribute.      *)
+(* ====================================================================== *)
+
+let xc_mkloc txt loc = { Location.txt; loc }
+
+let xc_ldot loc parent field =
+  Longident.Ldot (xc_mkloc parent loc, xc_mkloc field loc)
+
+let xc_lid_of_dot loc s =
+  match String.split_on_char '.' s with
+  | [] -> Longident.Lident ""
+  | first :: rest ->
+      List.fold_left (fun acc seg -> xc_ldot loc acc seg) (Longident.Lident first) rest
+
+let rec xc_lid_of_path loc = function
+  | Path.Pident id -> Longident.Lident (Ident.name id)
+  | Path.Pdot (p, s) -> xc_ldot loc (xc_lid_of_path loc p) s
+  | Path.Papply (p1, p2) ->
+      Longident.Lapply (xc_mkloc (xc_lid_of_path loc p1) loc, xc_mkloc (xc_lid_of_path loc p2) loc)
+  | Path.Pextra_ty (p, _) -> xc_lid_of_path loc p
+
+let xc_ident_exp loc s =
+  Ast_helper.Exp.ident ~loc (xc_mkloc (xc_lid_of_dot loc s) loc)
+
+let xc_str_exp loc s =
+  Ast_helper.Exp.constant ~loc (Ast_helper.Const.string ~loc s)
+
+let xc_apply loc f args =
+  Ast_helper.Exp.apply ~loc f (List.map (fun a -> (Nolabel, a)) args)
+
+let xc_concat loc a b =
+  xc_apply loc (xc_ident_exp loc "Stdlib.^") [a; b]
+
+let xc_fun1 loc var_name body =
+  let pat = Ast_helper.Pat.var ~loc (xc_mkloc var_name loc) in
+  Ast_helper.Exp.function_ ~loc
+    [{ pparam_loc = loc; pparam_desc = Pparam_val (Nolabel, None, pat) }]
+    None (Pfunction_body body)
+
+let xc_find_attr (attrs : Parsetree.attributes) : (string * string) option =
+  let rec loop = function
+    | [] -> None
+    | attr :: rest ->
+        let name = attr.attr_name.txt in
+        if String.length name >= 6 && String.sub name 0 6 = "xcaml." then
+          let payload_str =
+            match attr.attr_payload with
+            | PStr [{ pstr_desc = Pstr_eval ({ pexp_desc = Pexp_constant { pconst_desc = Pconst_string (s, _, _); _ }; _ }, _); _ }] -> s
+            | _ -> ""
+          in
+          Some (name, payload_str)
+        else loop rest
+  in
+  loop attrs
+
+let xc_strip_xcaml_attrs attrs =
+  List.filter (fun a ->
+    let n = a.attr_name.txt in
+    not (String.length n >= 6 && String.sub n 0 6 = "xcaml.")
+  ) attrs
+
+let rec xc_type_contains_arrow env seen ty =
+  let ty = Ctype.expand_head env ty in
+  let id = get_id ty in
+  if List.mem id seen then false
+  else
+    let seen = id :: seen in
+    match get_desc ty with
+    | Tarrow _ -> true
+    | Ttuple ts -> List.exists (fun (_, t) -> xc_type_contains_arrow env seen t) ts
+    | Tconstr (p, args, _) ->
+        let arg_has = List.exists (xc_type_contains_arrow env seen) args in
+        if arg_has then true
+        else begin
+          match Env.find_type p env with
+          | { type_kind = Type_record (labels, _); type_params; _ } ->
+              List.exists (fun (ld : Types.label_declaration) ->
+                let fty =
+                  try Ctype.apply env type_params ld.Types.ld_type args
+                  with Ctype.Cannot_apply -> ld.Types.ld_type
+                in
+                xc_type_contains_arrow env seen fty
+              ) labels
+          | { type_kind = Type_variant (cstrs, _); type_params; _ } ->
+              List.exists (fun (cd : Types.constructor_declaration) ->
+                match cd.Types.cd_args with
+                | Cstr_tuple ts ->
+                    List.exists (fun t ->
+                      let ct =
+                        try Ctype.apply env type_params t args
+                        with Ctype.Cannot_apply -> t
+                      in
+                      xc_type_contains_arrow env seen ct
+                    ) ts
+                | Cstr_record _ -> false
+              ) cstrs
+          | _ -> false
+          | exception Not_found -> false
+        end
+    | _ -> false
+
+type xc_num_flavor =
+  | Xn_unknown
+  | Xn_int
+  | Xn_float
+  | Xn_int64
+  | Xn_uint64
+  | Xn_uint32
+  | Xn_string
+
+let xc_classify_num env ty =
+  let ty = Ctype.expand_head env ty in
+  match get_desc ty with
+  | Tconstr (p, [], _) ->
+      if Path.same p Predef.path_int then Xn_int
+      else if Path.same p Predef.path_float then Xn_float
+      else if Path.same p Predef.path_int64 then Xn_int64
+      else if Path.same p Predef.path_string then Xn_string
+      else begin
+        let pn = Path.name p in
+        if pn = "Xcaml_prelude.xc_uint64" || pn = "xc_uint64" then Xn_uint64
+        else if pn = "Xcaml_prelude.xc_uint32" || pn = "xc_uint32" then Xn_uint32
+        else Xn_unknown
+      end
+  | _ -> Xn_unknown
+
+let xc_binop_prim_lid loc flavor op =
+  let stdlib_op s = xc_ldot loc (Longident.Lident "Stdlib") s in
+  let prelude_op m s = xc_ldot loc (xc_ldot loc (Longident.Lident "Xcaml_prelude") m) s in
+  match flavor, op with
+  | Xn_float, "+" -> stdlib_op "+."
+  | Xn_float, "-" -> stdlib_op "-."
+  | Xn_float, "*" -> stdlib_op "*."
+  | Xn_float, "/" -> stdlib_op "/."
+  | Xn_float, "%" -> xc_ldot loc (stdlib_op "Float") "rem"
+  | Xn_int64, "+" -> prelude_op "Xc_int64" "add"
+  | Xn_int64, "-" -> prelude_op "Xc_int64" "sub"
+  | Xn_int64, "*" -> prelude_op "Xc_int64" "mul"
+  | Xn_int64, "/" -> prelude_op "Xc_int64" "div"
+  | Xn_int64, "%" -> prelude_op "Xc_int64" "rem"
+  | Xn_int64, "<" -> prelude_op "Xc_int64" "lt"
+  | Xn_int64, "<=" -> prelude_op "Xc_int64" "le"
+  | Xn_int64, ">" -> prelude_op "Xc_int64" "gt"
+  | Xn_int64, ">=" -> prelude_op "Xc_int64" "ge"
+  | Xn_uint64, "+" -> prelude_op "Xc_uint64" "add"
+  | Xn_uint64, "-" -> prelude_op "Xc_uint64" "sub"
+  | Xn_uint64, "*" -> prelude_op "Xc_uint64" "mul"
+  | Xn_uint64, "/" -> prelude_op "Xc_uint64" "div"
+  | Xn_uint64, "%" -> prelude_op "Xc_uint64" "rem"
+  | Xn_uint64, "<" -> prelude_op "Xc_uint64" "lt"
+  | Xn_uint64, "<=" -> prelude_op "Xc_uint64" "le"
+  | Xn_uint64, ">" -> prelude_op "Xc_uint64" "gt"
+  | Xn_uint64, ">=" -> prelude_op "Xc_uint64" "ge"
+  | Xn_uint32, "+" -> prelude_op "Xc_uint32" "add"
+  | Xn_uint32, "-" -> prelude_op "Xc_uint32" "sub"
+  | Xn_uint32, "*" -> prelude_op "Xc_uint32" "mul"
+  | Xn_uint32, "/" -> prelude_op "Xc_uint32" "div"
+  | Xn_uint32, "%" -> prelude_op "Xc_uint32" "rem"
+  | Xn_uint32, "<" -> prelude_op "Xc_uint32" "lt"
+  | Xn_uint32, "<=" -> prelude_op "Xc_uint32" "le"
+  | Xn_uint32, ">" -> prelude_op "Xc_uint32" "gt"
+  | Xn_uint32, ">=" -> prelude_op "Xc_uint32" "ge"
+  | _, "+" -> stdlib_op "+"
+  | _, "-" -> stdlib_op "-"
+  | _, "*" -> stdlib_op "*"
+  | _, "/" -> stdlib_op "/"
+  | _, "%" -> stdlib_op "mod"
+  | _, "<" -> stdlib_op "<"
+  | _, "<=" -> stdlib_op "<="
+  | _, ">" -> stdlib_op ">"
+  | _, ">=" -> stdlib_op ">="
+  | _, _ -> stdlib_op "+"
+
+let xc_pack_exp loc args =
+  let n = List.length args in
+  if n = 0 then
+    Ast_helper.Exp.construct ~loc (xc_mkloc (xc_lid_of_dot loc "Xcaml_prelude.Xc_pack0") loc) None
+  else if n = 1 then
+    Ast_helper.Exp.construct ~loc
+      (xc_mkloc (xc_lid_of_dot loc "Xcaml_prelude.Xc_pack1") loc)
+      (Some (List.hd args))
+  else
+    let ctor = Printf.sprintf "Xcaml_prelude.Xc_pack%d" n in
+    let tup = Ast_helper.Exp.tuple ~loc (List.map (fun a -> (None, a)) args) in
+    Ast_helper.Exp.construct ~loc (xc_mkloc (xc_lid_of_dot loc ctor) loc) (Some tup)
+
+let xc_record_has_fn_field env ty field_name =
+  let ty = Ctype.expand_head env ty in
+  match get_desc ty with
+  | Tconstr (p, _, _) ->
+      (match Env.find_type p env with
+       | { type_kind = Type_record (labels, _); _ } ->
+           List.exists (fun (ld : Types.label_declaration) ->
+             Ident.name ld.Types.ld_id = field_name &&
+             match get_desc (Ctype.expand_head env ld.Types.ld_type) with
+             | Tarrow _ -> true
+             | _ -> false
+           ) labels
+       | _ -> false
+       | exception Not_found -> false)
+  | _ -> false
+
+let xc_resolve_method_target env loc ty method_name : Longident.t option =
+  let ty = Ctype.expand_head env ty in
+  let try_mod mod_str =
+    let lid = xc_ldot loc (xc_lid_of_dot loc mod_str) method_name in
+    match Env.find_value_by_name lid env with
+    | _ -> Some lid
+    | exception Not_found -> None
+  in
+  let try_local () =
+    let lid = Longident.Lident method_name in
+    match Env.find_value_by_name lid env with
+    | _ -> Some lid
+    | exception Not_found -> None
+  in
+  match get_desc ty with
+  | Tconstr (p, _, _) ->
+      if Path.same p Predef.path_string then try_mod "Xc_std__text__string"
+      else if Path.same p Predef.path_list then
+        (match try_mod "Xc_std__collections__list" with
+         | Some _ as hit -> hit
+         | None -> try_mod "Xc_std__core__iter")
+      else if Path.same p Predef.path_option then try_mod "Xc_std__core__option"
+      else if Path.same p Predef.path_int || Path.same p Predef.path_float then
+        try_mod "Xc_std__math__math"
+      else begin
+        let pn = Path.name p in
+        if pn = "Xcaml_prelude.xc_result" || pn = "xc_result" then
+          try_mod "Xc_std__core__result"
+        else begin
+          match p with
+          | Path.Pdot (mp, _) ->
+              let lid = xc_ldot loc (xc_lid_of_path loc mp) method_name in
+              (match Env.find_value_by_name lid env with
+               | _ -> Some lid
+               | exception Not_found -> try_local ())
+          | Path.Pident _ -> try_local ()
+          | _ -> try_local ()
+        end
+      end
+  | _ -> try_local ()
+
+let rec xc_synth_show ~quote_strings ~depth env loc ty val_exp =
+  if depth > 6 then xc_str_exp loc "<...>"
+  else
+    let ty = Ctype.expand_head env ty in
+    let step = depth + 1 in
+    match get_desc ty with
+    | Tconstr (p, args, _) ->
+        let pn = Path.name p in
+        if Path.same p Predef.path_string then
+          if quote_strings then
+            xc_concat loc (xc_str_exp loc "\"") (xc_concat loc val_exp (xc_str_exp loc "\""))
+          else val_exp
+        else if Path.same p Predef.path_int then
+          xc_apply loc (xc_ident_exp loc "Stdlib.string_of_int") [val_exp]
+        else if Path.same p Predef.path_float then
+          xc_apply loc (xc_ident_exp loc "Xcaml_prelude.Xc_rt.format_float") [xc_pack_exp loc [val_exp]]
+        else if Path.same p Predef.path_bool then
+          Ast_helper.Exp.ifthenelse ~loc val_exp (xc_str_exp loc "true") (Some (xc_str_exp loc "false"))
+        else if Path.same p Predef.path_char then
+          let s = xc_apply loc (xc_ident_exp loc "Stdlib.String.make") [
+            Ast_helper.Exp.constant ~loc (Ast_helper.Const.int ~loc 1); val_exp
+          ] in
+          if quote_strings then xc_concat loc (xc_str_exp loc "'") (xc_concat loc s (xc_str_exp loc "'"))
+          else s
+        else if Path.same p Predef.path_unit then
+          xc_str_exp loc "()"
+        else if Path.same p Predef.path_int64 then
+          xc_apply loc (xc_ident_exp loc "Xcaml_prelude.Xc_int64.to_string") [val_exp]
+        else if Path.same p Predef.path_int32 then
+          xc_apply loc (xc_ident_exp loc "Stdlib.Int32.to_string") [val_exp]
+        else if pn = "Xcaml_prelude.xc_uint64" || pn = "xc_uint64" then
+          xc_apply loc (xc_ident_exp loc "Xcaml_prelude.Xc_uint64.to_string") [val_exp]
+        else if pn = "Xcaml_prelude.xc_uint32" || pn = "xc_uint32" then
+          xc_apply loc (xc_ident_exp loc "Xcaml_prelude.Xc_uint32.to_string") [val_exp]
+        else if Path.same p Predef.path_list then
+          let elem_ty = match args with [t] -> t | _ -> newvar () in
+          let elem_var = "__xc_el" in
+          let elem_show = xc_synth_show ~quote_strings:true ~depth:step env loc elem_ty (xc_ident_exp loc elem_var) in
+          let mapped = xc_apply loc (xc_ident_exp loc "Stdlib.List.map") [xc_fun1 loc elem_var elem_show; val_exp] in
+          let joined = xc_apply loc (xc_ident_exp loc "Stdlib.String.concat") [xc_str_exp loc ", "; mapped] in
+          xc_concat loc (xc_str_exp loc "[") (xc_concat loc joined (xc_str_exp loc "]"))
+        else if Path.same p Predef.path_option then
+          let inner_ty = match args with [t] -> t | _ -> newvar () in
+          let vname = "__xc_opt" in
+          let inner_show = xc_synth_show ~quote_strings:true ~depth:step env loc inner_ty (xc_ident_exp loc vname) in
+          let c_none = Ast_helper.Exp.case
+            (Ast_helper.Pat.construct ~loc (xc_mkloc (Longident.Lident "None") loc) None)
+            (xc_str_exp loc "None")
+          in
+          let c_some = Ast_helper.Exp.case
+            (Ast_helper.Pat.construct ~loc (xc_mkloc (Longident.Lident "Some") loc)
+               (Some ([], Ast_helper.Pat.var ~loc (xc_mkloc vname loc))))
+            (xc_concat loc (xc_str_exp loc "Some(") (xc_concat loc inner_show (xc_str_exp loc ")")))
+          in
+          Ast_helper.Exp.match_ ~loc val_exp [c_none; c_some]
+        else if pn = "Xcaml_prelude.xc_result" || pn = "xc_result" then
+          let ok_ty, err_ty = match args with [t1; t2] -> (t1, t2) | _ -> (newvar (), newvar ()) in
+          let v_ok = "__xc_ok" and v_err = "__xc_err" in
+          let ok_show = xc_synth_show ~quote_strings:true ~depth:step env loc ok_ty (xc_ident_exp loc v_ok) in
+          let err_show = xc_synth_show ~quote_strings:true ~depth:step env loc err_ty (xc_ident_exp loc v_err) in
+          let c_ok = Ast_helper.Exp.case
+            (Ast_helper.Pat.construct ~loc (xc_mkloc (xc_lid_of_dot loc "Xcaml_prelude.Ok") loc)
+               (Some ([], Ast_helper.Pat.var ~loc (xc_mkloc v_ok loc))))
+            (xc_concat loc (xc_str_exp loc "Ok(") (xc_concat loc ok_show (xc_str_exp loc ")")))
+          in
+          let c_err = Ast_helper.Exp.case
+            (Ast_helper.Pat.construct ~loc (xc_mkloc (xc_lid_of_dot loc "Xcaml_prelude.Err") loc)
+               (Some ([], Ast_helper.Pat.var ~loc (xc_mkloc v_err loc))))
+            (xc_concat loc (xc_str_exp loc "Err(") (xc_concat loc err_show (xc_str_exp loc ")")))
+          in
+          Ast_helper.Exp.match_ ~loc val_exp [c_ok; c_err]
+        else begin
+          (* User-defined Record or ADT via Env.find_type! *)
+          match Env.find_type p env with
+          | { type_kind = Type_record (labels, _); type_params; _ } ->
+              let mod_prefix =
+                match p with
+                | Path.Pdot (mp, _) -> Some (xc_lid_of_path loc mp)
+                | _ -> None
+              in
+              let field_parts =
+                List.map (fun (ld : Types.label_declaration) ->
+                  let fname = Ident.name ld.Types.ld_id in
+                  let flid =
+                    match mod_prefix with
+                    | Some mp -> xc_ldot loc mp fname
+                    | None -> Longident.Lident fname
+                  in
+                  let fty =
+                    try Ctype.apply env type_params ld.Types.ld_type args
+                    with Ctype.Cannot_apply -> ld.Types.ld_type
+                  in
+                  let fexp = Ast_helper.Exp.field ~loc val_exp (xc_mkloc flid loc) in
+                  let fshow = xc_synth_show ~quote_strings:true ~depth:step env loc fty fexp in
+                  xc_concat loc (xc_str_exp loc (fname ^ ": ")) fshow
+                ) labels
+              in
+              let joined =
+                match field_parts with
+                | [] -> xc_str_exp loc ""
+                | first :: rest ->
+                    List.fold_left (fun acc part ->
+                      xc_concat loc acc (xc_concat loc (xc_str_exp loc ", ") part)
+                    ) first rest
+              in
+              xc_concat loc (xc_str_exp loc "{ ") (xc_concat loc joined (xc_str_exp loc " }"))
+          | { type_kind = Type_variant (cstrs, _); type_params; _ } ->
+              let mod_prefix =
+                match p with
+                | Path.Pdot (mp, _) -> Some (xc_lid_of_path loc mp)
+                | _ -> None
+              in
+              let cases =
+                List.map (fun (cd : Types.constructor_declaration) ->
+                  let cname = Ident.name cd.Types.cd_id in
+                  let clid =
+                    match mod_prefix with
+                    | Some mp -> xc_ldot loc mp cname
+                    | None -> Longident.Lident cname
+                  in
+                  match cd.Types.cd_args with
+                  | Cstr_tuple [] ->
+                      Ast_helper.Exp.case
+                        (Ast_helper.Pat.construct ~loc (xc_mkloc clid loc) None)
+                        (xc_str_exp loc cname)
+                  | Cstr_tuple [t1] ->
+                      let v1 = "__xc_c0" in
+                      let ct1 = try Ctype.apply env type_params t1 args with Ctype.Cannot_apply -> t1 in
+                      let s1 = xc_synth_show ~quote_strings:true ~depth:step env loc ct1 (xc_ident_exp loc v1) in
+                      Ast_helper.Exp.case
+                        (Ast_helper.Pat.construct ~loc (xc_mkloc clid loc)
+                           (Some ([], Ast_helper.Pat.var ~loc (xc_mkloc v1 loc))))
+                        (xc_concat loc (xc_str_exp loc (cname ^ "(")) (xc_concat loc s1 (xc_str_exp loc ")")))
+                  | Cstr_tuple ts ->
+                      let indexed = List.mapi (fun i t ->
+                        let vn = Printf.sprintf "__xc_c%d" i in
+                        let ct = try Ctype.apply env type_params t args with Ctype.Cannot_apply -> t in
+                        (vn, ct)
+                      ) ts in
+                      let pat_tup = Ast_helper.Pat.tuple ~loc
+                        (List.map (fun (vn, _) -> (None, Ast_helper.Pat.var ~loc (xc_mkloc vn loc))) indexed) Closed
+                      in
+                      let shows = List.map (fun (vn, ct) ->
+                        xc_synth_show ~quote_strings:true ~depth:step env loc ct (xc_ident_exp loc vn)
+                      ) indexed in
+                      let body =
+                        match shows with
+                        | [] -> xc_str_exp loc ""
+                        | first :: rest ->
+                            List.fold_left (fun acc part ->
+                              xc_concat loc acc (xc_concat loc (xc_str_exp loc ", ") part)
+                            ) first rest
+                      in
+                      Ast_helper.Exp.case
+                        (Ast_helper.Pat.construct ~loc (xc_mkloc clid loc) (Some ([], pat_tup)))
+                        (xc_concat loc (xc_str_exp loc (cname ^ "(")) (xc_concat loc body (xc_str_exp loc ")")))
+                  | Cstr_record _ ->
+                      Ast_helper.Exp.case
+                        (Ast_helper.Pat.construct ~loc (xc_mkloc clid loc) (Some ([], Ast_helper.Pat.any ~loc ())))
+                        (xc_str_exp loc (cname ^ "{...}"))
+                ) cstrs
+              in
+              Ast_helper.Exp.match_ ~loc val_exp cases
+          | _ -> xc_str_exp loc "<value>"
+          | exception Not_found -> xc_str_exp loc "<value>"
+        end
+    | Ttuple labeled_ts ->
+        let ts = List.map snd labeled_ts in
+        let indexed = List.mapi (fun i t -> (Printf.sprintf "__xc_t%d" i, t)) ts in
+        let pat_tup = Ast_helper.Pat.tuple ~loc
+          (List.map (fun (vn, _) -> (None, Ast_helper.Pat.var ~loc (xc_mkloc vn loc))) indexed) Closed
+        in
+        let shows = List.map (fun (vn, t) ->
+          xc_synth_show ~quote_strings:true ~depth:step env loc t (xc_ident_exp loc vn)
+        ) indexed in
+        let body =
+          match shows with
+          | [] -> xc_str_exp loc "()"
+          | first :: rest ->
+              let inner = List.fold_left (fun acc part ->
+                xc_concat loc acc (xc_concat loc (xc_str_exp loc ", ") part)
+              ) first rest in
+              xc_concat loc (xc_str_exp loc "(") (xc_concat loc inner (xc_str_exp loc ")"))
+        in
+        Ast_helper.Exp.let_ ~loc Nonrecursive [Ast_helper.Vb.mk ~loc pat_tup val_exp] body
+    | Tarrow _ -> xc_str_exp loc "<fn>"
+    | _ -> xc_str_exp loc "<value>"
+
 let rec type_exp ?recarg env sexp =
   (* We now delegate everything to type_expect *)
   type_expect ?recarg env sexp (mk_expected (newvar ()))
@@ -4251,6 +4690,164 @@ and type_expect_
     env sexp ty_expected_explained =
   let { ty = ty_expected; explanation } = ty_expected_explained in
   let loc = sexp.pexp_loc in
+  let xc_prev_loc = !Types.xc_current_loc in
+  if !Types.xc_provenance_enabled && not loc.Location.loc_ghost then
+    Types.xc_current_loc := loc;
+  let xc_restore () =
+    if !Types.xc_provenance_enabled then Types.xc_current_loc := xc_prev_loc
+  in
+  let xc_handled =
+    match xc_find_attr sexp.pexp_attributes with
+    | None -> None
+    | Some ("xcaml.binop", op) ->
+        (match sexp.pexp_desc with
+         | Pexp_tuple [(_, lhs); (_, rhs)] ->
+             let probe_flavor e =
+               let snap = Btype.snapshot () in
+               let fl =
+                 try
+                   let te = type_exp env e in
+                   xc_classify_num env te.exp_type
+                 with _ -> Xn_unknown
+               in
+               Btype.backtrack snap;
+               fl
+             in
+             let fl =
+               match probe_flavor lhs with
+               | Xn_unknown ->
+                   (match probe_flavor rhs with
+                    | Xn_unknown ->
+                        (match xc_classify_num env ty_expected with
+                         | Xn_unknown -> Xn_int
+                         | f -> f)
+                    | f -> f)
+               | f -> f
+             in
+             let prim_lid = xc_binop_prim_lid loc fl op in
+             let rewritten = xc_apply loc (Ast_helper.Exp.ident ~loc (xc_mkloc prim_lid loc)) [lhs; rhs] in
+             Some (type_expect_ ~recarg env rewritten ty_expected_explained)
+         | _ -> None)
+    | Some ("xcaml.unop", "-") ->
+        let arg =
+          match sexp.pexp_desc with
+          | Pexp_tuple [(_, inner)] -> inner
+          | _ -> { sexp with pexp_attributes = xc_strip_xcaml_attrs sexp.pexp_attributes }
+        in
+        let snap = Btype.snapshot () in
+        let fl =
+          try
+            let te = type_exp env arg in
+            xc_classify_num env te.exp_type
+          with _ -> Xn_unknown
+        in
+        Btype.backtrack snap;
+        let fl =
+          match fl with
+          | Xn_unknown ->
+              (match xc_classify_num env ty_expected with Xn_unknown -> Xn_int | f -> f)
+          | f -> f
+        in
+        let prim_lid =
+          match fl with
+          | Xn_float -> xc_ldot loc (Longident.Lident "Stdlib") "~-."
+          | Xn_int64 -> xc_ldot loc (xc_ldot loc (Longident.Lident "Xcaml_prelude") "Xc_int64") "neg"
+          | _ -> xc_ldot loc (Longident.Lident "Stdlib") "~-"
+        in
+        let rewritten = xc_apply loc (Ast_helper.Exp.ident ~loc (xc_mkloc prim_lid loc)) [arg] in
+        Some (type_expect_ ~recarg env rewritten ty_expected_explained)
+    | Some (("xcaml.eq" | "xcaml.neq" as attr_name), _) ->
+        (match sexp.pexp_desc with
+         | Pexp_tuple [(_, lhs); (_, rhs)] ->
+             let prim = if attr_name = "xcaml.eq" then "Stdlib.=" else "Stdlib.<>" in
+             let rewritten = xc_apply loc (xc_ident_exp loc prim) [lhs; rhs] in
+             let typed = type_expect_ ~recarg env rewritten ty_expected_explained in
+             (* Reject comparing function values at compile time (E0025)! *)
+             (match typed.exp_desc with
+              | Texp_apply (_, [(_, Arg tlhs); (_, Arg trhs)]) ->
+                  if xc_type_contains_arrow env [] tlhs.exp_type
+                     || xc_type_contains_arrow env [] trhs.exp_type then
+                    raise (Error (loc, env,
+                      Xcaml_error ("E0025",
+                        "cannot compare function values for equality (functions have no structural equality)")))
+              | _ -> ());
+             Some typed
+         | _ -> None)
+    | Some ("xcaml.method", mname) ->
+        (match sexp.pexp_desc with
+         | Pexp_tuple ((_, recv) :: labeled_args) ->
+             let args = List.map snd labeled_args in
+             let snap = Btype.snapshot () in
+             let resolution =
+               try
+                 let tr = type_exp env recv in
+                 let rty = Ctype.expand_head env tr.exp_type in
+                 if xc_record_has_fn_field env rty mname then `Field
+                 else
+                   match xc_resolve_method_target env loc rty mname with
+                   | Some fn_lid -> `Method fn_lid
+                   | None -> `Missing
+               with _ -> `Recv_error
+             in
+             Btype.backtrack snap;
+             (match resolution with
+              | `Recv_error ->
+                  (* Re-type recv to surface the real error inside recv *)
+                  let _ = type_exp env recv in
+                  None
+              | `Field ->
+                  (* Record actually has a closure field with this name: call `recv.mname(args)` *)
+                  let field_exp = Ast_helper.Exp.field ~loc recv (xc_mkloc (Longident.Lident mname) loc) in
+                  let rewritten = xc_apply loc field_exp [xc_pack_exp loc args] in
+                  Some (type_expect_ ~recarg env rewritten ty_expected_explained)
+              | `Method fn_lid ->
+                  let fn_exp = Ast_helper.Exp.ident ~loc (xc_mkloc fn_lid loc) in
+                  let rewritten = xc_apply loc fn_exp [xc_pack_exp loc (recv :: args)] in
+                  Some (type_expect_ ~recarg env rewritten ty_expected_explained)
+              | `Missing ->
+                  raise (Error (loc, env,
+                    Xcaml_error ("E0026",
+                      Printf.sprintf "no method '%s' found for receiver type" mname))))
+         | _ -> None)
+    | Some (("xcaml.show" | "xcaml.println" | "xcaml.dbg" as attr_name), dbg_label) ->
+        let clean =
+          match sexp.pexp_desc with
+          | Pexp_tuple [(_, inner)] -> inner
+          | _ -> { sexp with pexp_attributes = xc_strip_xcaml_attrs sexp.pexp_attributes }
+        in
+        let vname = "__xc_show_val" in
+        let snap = Btype.snapshot () in
+        let show_body =
+          Fun.protect
+            ~finally:(fun () -> Btype.backtrack snap)
+            (fun () ->
+              let tv = type_exp env clean in
+              xc_synth_show ~quote_strings:false ~depth:0 env loc tv.exp_type (xc_ident_exp loc vname))
+        in
+        let final_body =
+          if attr_name = "xcaml.show" then show_body
+          else if attr_name = "xcaml.println" then
+            xc_apply loc (xc_ident_exp loc "Stdlib.print_endline") [show_body]
+          else begin
+            (* dbg(x): print `[label] = <show x>` to stderr and return x! *)
+            let line_exp = xc_concat loc (xc_str_exp loc (dbg_label ^ " = ")) show_body in
+            Ast_helper.Exp.sequence ~loc
+              (xc_apply loc (xc_ident_exp loc "Stdlib.prerr_endline") [line_exp])
+              (xc_ident_exp loc vname)
+          end
+        in
+        let rewritten =
+          Ast_helper.Exp.let_ ~loc Nonrecursive
+            [Ast_helper.Vb.mk ~loc (Ast_helper.Pat.var ~loc (xc_mkloc vname loc)) clean]
+            final_body
+        in
+        Some (type_expect_ ~recarg env rewritten ty_expected_explained)
+    | Some _ -> None
+  in
+  match xc_handled with
+  | Some res -> xc_restore (); res
+  | None ->
+  Fun.protect ~finally:xc_restore (fun () ->
   (* Record the expression type before unifying it with the expected type *)
   let with_explanation = with_explanation explanation in
   (* Unify the result with [ty_expected], enforcing the current level *)
@@ -5289,6 +5886,7 @@ and type_expect_
         exp_attributes = sexp.pexp_attributes;
         exp_env = env;
       }
+  )
 
 and expression_constraint pexp =
   { type_without_constraint = (fun env ->
@@ -8142,6 +8740,8 @@ let report_error ~loc env = function
             The module argument %a cannot be omitted in this application.@]"
             (Style.as_inline_code Printtyp.type_expr) func_ty
             Style.inline_code (Ident.Unscoped.name id_us)
+  | Xcaml_error (code, msg) ->
+      Location.errorf ~loc "[%s] %s" code msg
 
 let report_error ~loc env err =
   Printtyp.wrap_printing_env ~error:true env

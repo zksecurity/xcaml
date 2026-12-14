@@ -131,30 +131,47 @@ let compile_unit
   let output_prefix = Filename.concat opts.build_dir (String.uncapitalize_ascii unit_name) in
   let unit_info = Unit_info.make ~check_modname:false ~source_file Unit_info.Impl output_prefix in
   let result =
-    try
-      Env.set_current_unit unit_info;
-      let env = Compmisc.initial_env () in
-      let typed = Typemod.type_implementation unit_info env parsetree in
-      Typecore.force_delayed_checks ();
-      if not check_only then begin
-        let info : Compile_common.info = {
-          target = unit_info;
-          env;
-          ppf_dump = Format.err_formatter;
-          tool_name = "xcaml";
-          native = true;
-        } in
-        emit_native_unit info typed
-      end;
-      Ok {
-        typed;
-        warnings = List.rev !warnings_acc;
-        cmi_file = output_prefix ^ ".cmi";
-        cmx_file = output_prefix ^ ".cmx";
-      }
-    with exn ->
-      let diag = Xcaml_diag.of_ocaml_exn ~provenance exn in
-      Error (List.rev !warnings_acc @ [diag])
+    Types.xc_reset_provenance ();
+    Types.xc_provenance_enabled := true;
+    Typemod.xc_reset_errors ();
+    Typemod.xc_recover_errors := true;
+    Fun.protect
+      ~finally:(fun () ->
+        Types.xc_provenance_enabled := false;
+        Typemod.xc_recover_errors := false)
+      (fun () ->
+        try
+          Env.set_current_unit unit_info;
+          let env = Compmisc.initial_env () in
+          let typed = Typemod.type_implementation unit_info env parsetree in
+          let recovered = Typemod.xc_get_errors () in
+          if recovered <> [] then
+            let err_diags = List.map (Xcaml_diag.of_ocaml_exn ~provenance) recovered in
+            Error err_diags
+          else begin
+            Typecore.force_delayed_checks ();
+            if not check_only then begin
+              let info : Compile_common.info = {
+                target = unit_info;
+                env;
+                ppf_dump = Format.err_formatter;
+                tool_name = "xcaml";
+                native = true;
+              } in
+              emit_native_unit info typed
+            end;
+            Ok {
+              typed;
+              warnings = List.rev !warnings_acc;
+              cmi_file = output_prefix ^ ".cmi";
+              cmx_file = output_prefix ^ ".cmx";
+            }
+          end
+        with exn ->
+          let recovered = Typemod.xc_get_errors () in
+          let all_exns = recovered @ [exn] in
+          let err_diags = List.map (Xcaml_diag.of_ocaml_exn ~provenance) all_exns in
+          Error err_diags)
   in
   Location.warning_reporter := saved_warning_reporter;
   result

@@ -138,6 +138,8 @@ let std_module_map : string StringMap.t =
     ("deque", "Xc_std__collections__deque");
     ("collections::heap", "Xc_std__collections__heap");
     ("heap", "Xc_std__collections__heap");
+    ("collections::numarray", "Xc_std__collections__numarray");
+    ("numarray", "Xc_std__collections__numarray");
     (* text *)
     ("text::string", "Xc_std__text__string");
     ("string", "Xc_std__text__string");
@@ -151,6 +153,8 @@ let std_module_map : string StringMap.t =
     ("utf8", "Xc_std__text__utf8");
     ("text::html", "Xc_std__text__html");
     ("html", "Xc_std__text__html");
+    ("text::tabwriter", "Xc_std__text__tabwriter");
+    ("tabwriter", "Xc_std__text__tabwriter");
     (* io *)
     ("io::io", "Xc_std__io__io");
     ("io", "Xc_std__io__io");
@@ -160,6 +164,8 @@ let std_module_map : string StringMap.t =
     ("fs", "Xc_std__io__fs");
     ("io::path", "Xc_std__io__path");
     ("path", "Xc_std__io__path");
+    ("io::glob", "Xc_std__io__glob");
+    ("glob", "Xc_std__io__glob");
     (* os *)
     ("os::env", "Xc_std__os__env");
     ("env", "Xc_std__os__env");
@@ -185,6 +191,12 @@ let std_module_map : string StringMap.t =
     ("http", "Xc_std__net__http");
     ("net::url", "Xc_std__net__url");
     ("url", "Xc_std__net__url");
+    ("net::netip", "Xc_std__net__netip");
+    ("netip", "Xc_std__net__netip");
+    ("net::mime", "Xc_std__net__mime");
+    ("mime", "Xc_std__net__mime");
+    ("net::websocket", "Xc_std__net__websocket");
+    ("websocket", "Xc_std__net__websocket");
     (* encoding *)
     ("encoding::bytes", "Xc_std__encoding__bytes");
     ("bytes", "Xc_std__encoding__bytes");
@@ -194,6 +206,18 @@ let std_module_map : string StringMap.t =
     ("json", "Xc_std__encoding__json");
     ("encoding::csv", "Xc_std__encoding__csv");
     ("csv", "Xc_std__encoding__csv");
+    ("encoding::base32", "Xc_std__encoding__base32");
+    ("base32", "Xc_std__encoding__base32");
+    ("encoding::pem", "Xc_std__encoding__pem");
+    ("pem", "Xc_std__encoding__pem");
+    ("encoding::asn1", "Xc_std__encoding__asn1");
+    ("asn1", "Xc_std__encoding__asn1");
+    ("encoding::toml", "Xc_std__encoding__toml");
+    ("toml", "Xc_std__encoding__toml");
+    ("encoding::xml", "Xc_std__encoding__xml");
+    ("xml", "Xc_std__encoding__xml");
+    ("encoding::png", "Xc_std__encoding__png");
+    ("png", "Xc_std__encoding__png");
     (* compress & archive *)
     ("compress::compress", "Xc_std__compress__compress");
     ("compress", "Xc_std__compress__compress");
@@ -202,12 +226,20 @@ let std_module_map : string StringMap.t =
     (* crypto *)
     ("crypto::sha256", "Xc_std__crypto__sha256");
     ("crypto", "Xc_std__crypto__sha256");
+    ("crypto::sha512", "Xc_std__crypto__sha512");
+    ("sha512", "Xc_std__crypto__sha512");
     ("crypto::aes", "Xc_std__crypto__aes");
     ("aes", "Xc_std__crypto__aes");
     ("crypto::chacha", "Xc_std__crypto__chacha");
     ("chacha", "Xc_std__crypto__chacha");
     ("crypto::hash", "Xc_std__crypto__hash");
     ("hash", "Xc_std__crypto__hash");
+    ("crypto::x25519", "Xc_std__crypto__x25519");
+    ("x25519", "Xc_std__crypto__x25519");
+    ("crypto::ed25519", "Xc_std__crypto__ed25519");
+    ("ed25519", "Xc_std__crypto__ed25519");
+    ("crypto::x509", "Xc_std__crypto__x509");
+    ("x509", "Xc_std__crypto__x509");
     (* math *)
     ("math::math", "Xc_std__math__math");
     ("math", "Xc_std__math__math");
@@ -215,6 +247,8 @@ let std_module_map : string StringMap.t =
     ("rand", "Xc_std__math__rand");
     ("math::sort", "Xc_std__math__sort");
     ("sort", "Xc_std__math__sort");
+    ("math::bigint", "Xc_std__math__bigint");
+    ("bigint", "Xc_std__math__bigint");
     (* testing *)
     ("testing::testing", "Xc_std__testing__testing");
     ("testing", "Xc_std__testing__testing");
@@ -656,6 +690,19 @@ let resolve_binop_lid loc num_opt op : Longident.t =
   | Op_ge,  Some N_uint32 -> prelude_mod "Xc_uint32" "ge"
   | _, _ -> Longident.Lident (ocaml_binop_ident op)
 
+let xc_attr loc name payload_str : Parsetree.attribute =
+  {
+    attr_name = mkloc_str name loc;
+    attr_payload = PStr [Str.eval ~loc (Exp.constant ~loc (Const.string ~loc payload_str))];
+    attr_loc = loc;
+  }
+
+let xc_binop_attr_str = function
+  | Op_add -> Some "+" | Op_sub -> Some "-" | Op_mul -> Some "*"
+  | Op_div -> Some "/" | Op_mod -> Some "%"
+  | Op_lt -> Some "<" | Op_le -> Some "<=" | Op_gt -> Some ">" | Op_ge -> Some ">="
+  | _ -> None
+
 let rec lower_expr ctx (e : expr) : Parsetree.expression =
   let loc = e.exp_loc in
   match e.exp_desc with
@@ -684,6 +731,26 @@ let rec lower_expr ctx (e : expr) : Parsetree.expression =
           let lid = resolve_value_or_ctor_path ctx ~is_ctor:false p in
           Exp.ident ~loc (mkloc_lid lid p.path_loc)
       end
+  | Exp_call ({ exp_desc = Exp_field (recv, fld); _ }, args) ->
+      (* #2 Type-directed method call: `recv.fld(args)` resolved inside OCaml Typecore *)
+      let elems =
+        (None, lower_expr ctx recv)
+        :: List.map (fun a -> (None, lower_expr ctx a)) args
+      in
+      Exp.tuple ~loc ~attrs:[xc_attr loc "xcaml.method" fld.txt] elems
+  | Exp_call ({ exp_desc = Exp_path { path_segments = [seg]; _ }; _ }, [arg])
+    when (seg.txt = "show" || seg.txt = "println" || seg.txt = "dbg")
+         && not (StringMap.mem seg.txt ctx.imports) ->
+      (* #5 Compiler-derived structural show(x), println(x), and dbg(x) *)
+      let attr_name, payload =
+        match seg.txt with
+        | "show" -> ("xcaml.show", "")
+        | "println" -> ("xcaml.println", "")
+        | _ ->
+            let fname = Filename.basename loc.loc_start.pos_fname in
+            ("xcaml.dbg", Printf.sprintf "[%s:%d]" fname loc.loc_start.pos_lnum)
+      in
+      Exp.tuple ~loc ~attrs:[xc_attr loc attr_name payload] [(None, lower_expr ctx arg)]
   | Exp_call (callee, args) ->
       begin match is_constructor_call callee with
       | Some ctor_path ->
@@ -700,15 +767,13 @@ let rec lower_expr ctx (e : expr) : Parsetree.expression =
           let packed = lower_pack_args ctx loc args lower_expr in
           Exp.apply ~loc fn_e [(Nolabel, packed)]
       end
+  | Exp_unary (Un_neg, sub) ->
+      (* #2 Type-directed unary negation across Int, Float, Int64 *)
+      Exp.tuple ~loc ~attrs:[xc_attr loc "xcaml.unop" "-"] [(None, lower_expr ctx sub)]
   | Exp_unary (op, sub) ->
       let op_lid =
         match op with
-        | Un_neg ->
-            begin match infer_expr_num_kind ctx sub with
-            | Some N_float -> Longident.Lident "~-."
-            | Some N_int64 -> ldot ~loc (ldot ~loc (Longident.Lident "Xcaml_prelude") "Xc_int64") "neg"
-            | _ -> Longident.Lident "~-"
-            end
+        | Un_neg -> Longident.Lident "~-"
         | Un_fneg -> Longident.Lident "~-."
         | Un_not -> Longident.Lident "not"
       in
@@ -719,15 +784,22 @@ let rec lower_expr ctx (e : expr) : Parsetree.expression =
       let fn_e = lower_expr ctx rhs in
       let packed = lower_pack_args ctx loc [lhs] lower_expr in
       Exp.apply ~loc fn_e [(Nolabel, packed)]
+  | Exp_binary ((Op_eq | Op_neq as op), lhs, rhs) ->
+      (* #5 Type-safe equality: rejects comparing functions at compile time (E0025) *)
+      let attr = if op = Op_eq then "xcaml.eq" else "xcaml.neq" in
+      Exp.tuple ~loc ~attrs:[xc_attr loc attr ""]
+        [(None, lower_expr ctx lhs); (None, lower_expr ctx rhs)]
   | Exp_binary (op, lhs, rhs) ->
-      let num_k =
-        match infer_expr_num_kind ctx lhs with
-        | Some k -> Some k
-        | None -> infer_expr_num_kind ctx rhs
-      in
-      let op_lid = resolve_binop_lid loc num_k op in
-      let op_e = Exp.ident ~loc (mkloc_lid op_lid loc) in
-      Exp.apply ~loc op_e [(Nolabel, lower_expr ctx lhs); (Nolabel, lower_expr ctx rhs)]
+      begin match xc_binop_attr_str op with
+      | Some op_s ->
+          (* #2 True type-directed arithmetic & comparisons resolved inside OCaml Typecore *)
+          Exp.tuple ~loc ~attrs:[xc_attr loc "xcaml.binop" op_s]
+            [(None, lower_expr ctx lhs); (None, lower_expr ctx rhs)]
+      | None ->
+          let op_lid = Longident.Lident (ocaml_binop_ident op) in
+          let op_e = Exp.ident ~loc (mkloc_lid op_lid loc) in
+          Exp.apply ~loc op_e [(Nolabel, lower_expr ctx lhs); (Nolabel, lower_expr ctx rhs)]
+      end
   | Exp_if (cond, t_br, e_br) ->
       Exp.ifthenelse ~loc
         (lower_expr ctx cond)

@@ -3,8 +3,8 @@
 
 /// FNV-1a 32-bit hash (Go `hash/fnv.New32a`).
 pub fn fnv1a_32(data: String) -> UInt32 {
-    let mut h: UInt32 = 0x811c9dc5u32;
-    let prime: UInt32 = 0x01000193u32;
+    let mut h = 0x811c9dc5u32;
+    let prime = 0x01000193u32;
     let n = rt::str_len(data);
     let mut i = 0;
     while i < n {
@@ -17,8 +17,8 @@ pub fn fnv1a_32(data: String) -> UInt32 {
 
 /// FNV-1a 64-bit hash (Go `hash/fnv.New64a`).
 pub fn fnv1a_64(data: String) -> UInt64 {
-    let mut h: UInt64 = 0xcbf29ce484222325u64;
-    let prime: UInt64 = 0x00000100000001b3u64;
+    let mut h = 0xcbf29ce484222325u64;
+    let prime = 0x00000100000001b3u64;
     let n = rt::str_len(data);
     let mut i = 0;
     while i < n {
@@ -31,8 +31,8 @@ pub fn fnv1a_64(data: String) -> UInt64 {
 
 /// IEEE CRC-32 checksum (Go `hash/crc32.ChecksumIEEE`, polynomial 0xEDB88320).
 pub fn crc32_ieee(data: String) -> UInt32 {
-    let poly: UInt32 = 0xedb88320u32;
-    let mut crc: UInt32 = 0xffffffffu32;
+    let poly = 0xedb88320u32;
+    let mut crc = 0xffffffffu32;
     let n = rt::str_len(data);
     let mut i = 0;
     while i < n {

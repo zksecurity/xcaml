@@ -2,10 +2,11 @@
 // Translated from Go `crypto/sha256`, `crypto/hmac`, `crypto/subtle`, and `crypto/rand`.
 
 use std::bytes;
+use std::collections::numarray;
 use std::encoding;
 
-fn sha256_k() -> Array<UInt32> {
-    rt::arr_of_list([
+fn sha256_k() -> numarray::U32Array {
+    numarray::u32_of_list([
         0x428a2f98u32, 0x71374491u32, 0xb5c0fbcfu32, 0xe9b5dba5u32,
         0x3956c25bu32, 0x59f111f1u32, 0x923f82a4u32, 0xab1c5ed5u32,
         0xd807aa98u32, 0x12835b01u32, 0x243185beu32, 0x550c7dc3u32,
@@ -47,58 +48,51 @@ pub fn sha256_bytes(msg: String) -> String {
     let total_len = rt::str_len(padded);
 
     // Initial hash values (first 32 bits of fractional parts of square roots of first 8 primes)
-    let mut h0: UInt32 = 0x6a09e667u32;
-    let mut h1: UInt32 = 0xbb67ae85u32;
-    let mut h2: UInt32 = 0x3c6ef372u32;
-    let mut h3: UInt32 = 0xa54ff53au32;
-    let mut h4: UInt32 = 0x510e527fu32;
-    let mut h5: UInt32 = 0x9b05688cu32;
-    let mut h6: UInt32 = 0x1f83d9abu32;
-    let mut h7: UInt32 = 0x5be0cd19u32;
+    let mut h0 = 0x6a09e667u32;
+    let mut h1 = 0xbb67ae85u32;
+    let mut h2 = 0x3c6ef372u32;
+    let mut h3 = 0xa54ff53au32;
+    let mut h4 = 0x510e527fu32;
+    let mut h5 = 0x9b05688cu32;
+    let mut h6 = 0x1f83d9abu32;
+    let mut h7 = 0x5be0cd19u32;
 
-    let w = rt::arr_make(64, 0u32);
+    let w = numarray::u32_make(64, 0u32);
     let mut off = 0;
     while off < total_len {
         let mut i = 0;
         while i < 16 {
-            let word = match bytes::get_u32_be(padded, off + i * 4) {
-                Some(v) => v,
-                None => 0u32,
-            };
-            rt::arr_set(w, i, word);
+            let word = bytes::get_u32_be(padded, off + i * 4).unwrap_or(0u32);
+            numarray::u32_set_unchecked(w, i, word);
             i = i + 1;
         }
         while i < 64 {
-            let w15: UInt32 = rt::arr_get(w, i - 15);
-            let w2: UInt32 = rt::arr_get(w, i - 2);
-            let w16: UInt32 = rt::arr_get(w, i - 16);
-            let w7: UInt32 = rt::arr_get(w, i - 7);
-            let s0: UInt32 = rt::u32_xor(rt::u32_xor(rt::u32_rotr(w15, 7), rt::u32_rotr(w15, 18)), rt::u32_shr(w15, 3));
-            let s1: UInt32 = rt::u32_xor(rt::u32_xor(rt::u32_rotr(w2, 17), rt::u32_rotr(w2, 19)), rt::u32_shr(w2, 10));
-            let val: UInt32 = w16 + s0 + w7 + s1;
-            rt::arr_set(w, i, val);
+            let w15 = numarray::u32_get_unchecked(w, i - 15);
+            let w2 = numarray::u32_get_unchecked(w, i - 2);
+            let s0 = rt::u32_xor(rt::u32_xor(rt::u32_rotr(w15, 7), rt::u32_rotr(w15, 18)), rt::u32_shr(w15, 3));
+            let s1 = rt::u32_xor(rt::u32_xor(rt::u32_rotr(w2, 17), rt::u32_rotr(w2, 19)), rt::u32_shr(w2, 10));
+            let val = numarray::u32_get_unchecked(w, i - 16) + s0 + numarray::u32_get_unchecked(w, i - 7) + s1;
+            numarray::u32_set_unchecked(w, i, val);
             i = i + 1;
         }
 
-        let mut a: UInt32 = h0;
-        let mut b: UInt32 = h1;
-        let mut c: UInt32 = h2;
-        let mut d: UInt32 = h3;
-        let mut e: UInt32 = h4;
-        let mut f: UInt32 = h5;
-        let mut g: UInt32 = h6;
-        let mut h: UInt32 = h7;
+        let mut a = h0;
+        let mut b = h1;
+        let mut c = h2;
+        let mut d = h3;
+        let mut e = h4;
+        let mut f = h5;
+        let mut g = h6;
+        let mut h = h7;
 
         let mut r = 0;
         while r < 64 {
-            let sig1: UInt32 = rt::u32_xor(rt::u32_xor(rt::u32_rotr(e, 6), rt::u32_rotr(e, 11)), rt::u32_rotr(e, 25));
-            let ch: UInt32 = rt::u32_xor(rt::u32_and(e, f), rt::u32_and(rt::u32_not(e), g));
-            let kr: UInt32 = rt::arr_get(k, r);
-            let wr: UInt32 = rt::arr_get(w, r);
-            let temp1: UInt32 = h + sig1 + ch + kr + wr;
-            let sig0: UInt32 = rt::u32_xor(rt::u32_xor(rt::u32_rotr(a, 2), rt::u32_rotr(a, 13)), rt::u32_rotr(a, 22));
-            let maj: UInt32 = rt::u32_xor(rt::u32_xor(rt::u32_and(a, b), rt::u32_and(a, c)), rt::u32_and(b, c));
-            let temp2: UInt32 = sig0 + maj;
+            let sig1 = rt::u32_xor(rt::u32_xor(rt::u32_rotr(e, 6), rt::u32_rotr(e, 11)), rt::u32_rotr(e, 25));
+            let ch = rt::u32_xor(rt::u32_and(e, f), rt::u32_and(rt::u32_not(e), g));
+            let temp1 = h + sig1 + ch + numarray::u32_get_unchecked(k, r) + numarray::u32_get_unchecked(w, r);
+            let sig0 = rt::u32_xor(rt::u32_xor(rt::u32_rotr(a, 2), rt::u32_rotr(a, 13)), rt::u32_rotr(a, 22));
+            let maj = rt::u32_xor(rt::u32_xor(rt::u32_and(a, b), rt::u32_and(a, c)), rt::u32_and(b, c));
+            let temp2 = sig0 + maj;
 
             h = g;
             g = f;

@@ -5,8 +5,9 @@
 **XCaml** is an independent, statically typed, garbage-collected functional programming language built on a direct fork of the **OCaml 5.5.2** compiler. It compiles `.xc` source files **in-process** through OCaml's type checker, optimizer, native x86-64/ARM64 code generator, and multicore runtime — never string-transpiling and never requiring a borrow checker.
 
 - **OCaml 5.5.2 at the core** — Hindley–Milner type inference, algebraic data types, exhaustive pattern matching, native algebraic effect handlers, multicore `Domain`s, and a battle-tested GC.
+- **Direct OCaml 5.5.2 compiler fork enhancements** ([RFC 0006](docs/rfcs/0006-ocaml-compiler-fork-extensions.md)) — multi-error typecheck recovery in `Typemod`, true type-directed dot-method calls (`x.trim().to_upper()`, `[1,2,3].map(...).sum()`) and annotation-free unified arithmetic in `Typecore`, deep multi-hop constraint provenance in `Types.link_type`, zero-allocation uncurried multi-arg pack elimination in `Simplif`, compiler-derived structural `show(x)`/`println(x)`/`dbg(x)` + compile-time rejection of function equality (`E0025`), and unboxed contiguous `U32Array`/`U64Array`/`I64Array`/`F64Array`.
 - **Rust-grade ergonomics** — parenthesized calls with strict arity (zero accidental partial application), private-by-default directory modules, Cargo project conventions (`src/lib.xc`, `src/main.xc`, `src/bin/`, `examples/`, `tests/`), `xcamlup` toolchain manager, built-in `xcaml fmt` / `xcaml lint` / `xcaml fix`, and multi-span provenance diagnostics.
-- **Go & Rust–inspired batteries-included standard library — written in XCaml itself** — **45 hierarchically organized `std::*` modules** in [`stdlib/`](stdlib/) (`std::crypto::aes`, `std::encoding::json`, `std::collections::vec`, `std::net::http`, `std::io::bufio`, `std::sync::chan`, ...) compiled with `xcamlc` into native code: FIPS 197 AES-GCM, RFC 8439 ChaCha20-Poly1305, SHA-256/HMAC/HKDF/PBKDF2, RFC 1951 DEFLATE/GZIP/ZLIB, TAR & ZIP archives, HTTP/1.1 client & server, URLs, JSON, CSV, regex, UTF-8/HTML/templates, `Vec`/`HashSet`/`Deque`/`Heap`, `iter` combinators, `BufReader`/`BufWriter`, multicore channels/`WaitGroup`/`Once`/`RwLock`/contexts, RFC 3339 `DateTime`, CLI flags, `fmt::sprintf`, and structured logging.
+- **Go & Rust–inspired batteries-included standard library — written in XCaml itself** — **62 hierarchically organized `std::*` modules** in [`stdlib/`](stdlib/) (`std::crypto::{aes, chacha, sha256, sha512, x25519, ed25519, x509}`, `std::encoding::{json, csv, toml, xml, base32, pem, asn1, png}`, `std::collections::{vec, hashset, deque, heap, numarray}`, `std::net::{http, websocket, netip, mime, url, tcp}`, `std::math::bigint`, `std::io::{bufio, glob}`, `std::sync::{sync, chan, context}`, ...) compiled with `xcamlc` into native code.
 - **First-class AI coding agent UX** — deterministic `--json` diagnostics, machine-applicable `xcaml fix`, and semantic Typedtree queries (`xcaml type-of`, `xcaml symbols`, `xcaml explain`).
 
 > **Website:** [zksecurity.github.io/xcaml](https://zksecurity.github.io/xcaml/) ([source](website/index.html))  
@@ -110,13 +111,13 @@ xcamlup show
 # 1. Build the forked OCaml 5.5.2 backend (in ocaml/) once into _install/
 make ocaml
 
-# 2. Build xcamlc, xcaml, xcamlup, runtime prelude, and all 45 hierarchical stdlib modules
+# 2. Build xcamlc, xcaml, xcamlup, runtime prelude, and all 62 hierarchical stdlib modules
 make
 
 # 3. Link your local build into xcamlup (optional)
 ./_install/bin/xcamlup toolchain link local-dev ./_install
 
-# 4. Run the full XCaml test suite (48 tests)
+# 4. Run the full XCaml test suite (59 tests)
 make test
 ```
 
@@ -158,25 +159,25 @@ No Dune, no opam, no `.mli` files, no formatter config debates.
 
 ---
 
-## Batteries-Included Standard Library (45 Modules in Pure XCaml)
+## Batteries-Included Standard Library (62 Modules in Pure XCaml)
 
 XCaml uses a **two-tier standard library architecture** (see [RFC 0005](docs/rfcs/0005-batteries-included-stdlib-in-xcaml.md)):
-1. **Tier 1 ([`runtime/xcaml_prelude.ml`](runtime/xcaml_prelude.ml))** — Minimal compiler runtime (arity packs `__xc_0..12`, core `Option`/`Result`/fixed-width integer representations, and thin OS/Unix/Domain/Condition primitives in `rt::*`).
-2. **Tier 2 ([`stdlib/`](stdlib/))** — **45 pure-XCaml modules organized hierarchically** across 13 Go & Rust–inspired namespaces (both nested paths like `use std::crypto::aes;` and short aliases like `use std::json;` resolve to the same native compilation unit):
+1. **Tier 1 ([`runtime/xcaml_prelude.ml`](runtime/xcaml_prelude.ml))** — Minimal compiler runtime (arity packs `__xc_0..12`, core `Option`/`Result`/fixed-width integer representations, unboxed `Bigarray` numeric array primitives, and thin OS/Unix/Domain/Condition primitives in `rt::*`).
+2. **Tier 2 ([`stdlib/`](stdlib/))** — **62 pure-XCaml modules organized hierarchically** across 13 Go & Rust–inspired namespaces (both nested paths like `use std::crypto::ed25519;` and short aliases like `use std::json;` resolve to the same native compilation unit):
 
 | Namespace | Modules (`stdlib/<cat>/*.xc`) | What's Included |
 | --- | --- | --- |
 | **`std::core::*`** | `option`, `result`, `convert`, `iter` | Rust-grade `Option`/`Result` combinators (`unwrap_or_else`, `map_or`, `zip`, `flatten`, `transpose`), checked numeric conversions, and `iter` pipelines (`chunk`, `windows`, `partition`, `group_by`, `scan`, `filter_map`, `min_by`/`max_by`) |
-| **`std::collections::*`** | `list`, `vec`, `hashmap`, `hashset`, `deque`, `heap` | Immutable `List<T>`, resizable `Vec<T>`, `HashMap<K,V>`, `HashSet<T>` (set algebra), O(1) ring-buffer `Deque<T>`, and binary priority-queue `Heap<T>` |
-| **`std::crypto::*`** | `sha256`, `aes`, `chacha`, `hash` | Pure-XCaml FIPS 180-4 SHA-256 & HMAC-SHA256, FIPS 197 AES-128/192/256 + CTR + AES-GCM, RFC 8439 ChaCha20-Poly1305 AEAD, HKDF-SHA256, PBKDF2, `uuid_v4`, CRC-32, FNV-1a, Adler-32 |
-| **`std::encoding::*`** | `json`, `csv`, `codec`, `bytes` | Pure-XCaml JSON & RFC 4180 CSV parsers/serializers, Hex & RFC 4648 Base64 codecs, byte ops, and big/little-endian `u16`/`u32`/`u64` binary codecs |
+| **`std::collections::*`** | `list`, `vec`, `hashmap`, `hashset`, `deque`, `heap`, `numarray` | Immutable `List<T>`, resizable `Vec<T>`, `HashMap<K,V>`, `HashSet<T>`, O(1) ring-buffer `Deque<T>`, binary `Heap<T>`, and contiguous unboxed `U32Array`/`U64Array`/`I64Array`/`F64Array` |
+| **`std::crypto::*`** | `sha256`, `sha512`, `aes`, `chacha`, `x25519`, `ed25519`, `x509`, `hash` | Pure-XCaml FIPS 180-4 SHA-256/SHA-384/SHA-512 & HMAC, FIPS 197 AES-128/192/256 + CTR + AES-GCM, RFC 8439 ChaCha20-Poly1305 AEAD, HKDF, PBKDF2, RFC 7748 X25519, RFC 8032 Ed25519, X.509 v3 DER/PEM certs, `uuid_v4`, CRC-32, FNV-1a, Adler-32 |
+| **`std::encoding::*`** | `json`, `csv`, `toml`, `xml`, `codec`, `base32`, `pem`, `asn1`, `bytes`, `png` | Pure-XCaml JSON, RFC 4180 CSV, TOML, XML, Hex, RFC 4648 Base64 & Base32, RFC 7468 PEM, ASN.1 DER, binary endian codecs, and RGBA PNG encoder/decoder |
 | **`std::compress` / `archive`** | `compress`, `archive` | Pure-XCaml RFC 1951 DEFLATE (LZ77 + fixed/dynamic Huffman), ZLIB, GZIP, POSIX ustar TAR, and DEFLATE ZIP |
-| **`std::net::*`** | `tcp`, `http`, `url` | Raw TCP client/server sockets, pure-XCaml HTTP/1.1 client & server (`get`, `post`, `serve_once`, `json_response`), and RFC 3986 URL + query codecs |
-| **`std::text::*`** | `string`, `fmt`, `regex`, `template`, `utf8`, `html` | String utilities, `fmt::sprintf`, pure-XCaml regex engine, Go-style `text/template` + auto-escaping `html/template`, strict RFC 3629 UTF-8, and HTML entity codecs |
-| **`std::io::*`** | `io`, `bufio`, `fs`, `path` | Console I/O, `BufReader`/`BufWriter`/`scan_lines`/`scan_words`, typed `Result` filesystem ops, and POSIX path normalization |
+| **`std::net::*`** | `tcp`, `http`, `url`, `netip`, `mime`, `websocket` | Raw TCP sockets, HTTP/1.1 client & server (`Router` with `:param`, cookies, chunked transfer, `serve`), RFC 3986 URLs, IPv4/IPv6 + CIDR (`netip`), MIME & multipart form-data, and RFC 6455 WebSocket framing + handshake |
+| **`std::text::*`** | `string`, `fmt`, `regex`, `template`, `utf8`, `html`, `tabwriter` | String utilities, `fmt::sprintf`, pure-XCaml regex engine, Go-style `text/template` + auto-escaping `html/template`, strict RFC 3629 UTF-8, HTML entity codecs, and elastic `tabwriter` |
+| **`std::io::*`** | `io`, `bufio`, `fs`, `path`, `glob` | Console I/O, `BufReader`/`BufWriter`/`scan_lines`/`scan_words`, typed `Result` filesystem ops, POSIX path normalization, and globstar `**` matching & directory walking |
 | **`std::os::*`** | `env`, `process`, `flag`, `log`, `time` | Env vars, subprocess stdout capture, Go-style CLI flags, structured key-value logging, monotonic clocks, `Duration` helpers, and UTC RFC 3339 `DateTime` |
 | **`std::sync::*`** | `sync`, `chan`, `context` | Native OCaml 5.5 multicore `Domain`, `Atomic`, `Mutex`, `WaitGroup`, `Once`, `RwLock<T>`, Go-style buffered & unbuffered rendezvous channels (`chan`), and cancellable/timeout `Context` |
-| **`std::math::*` / `testing`** | `math`, `rand`, `sort`, `testing` | Integer/float math (`gcd`/`lcm`), SplitMix64 + XorShift64\* PRNG, sorting & binary search, and test assertions |
+| **`std::math::*` / `testing`** | `math`, `bigint`, `rand`, `sort`, `testing` | Integer/float math, arbitrary-precision `BigInt` (`mod_pow`, `mod_inv`, `gcd`, Miller–Rabin primality), SplitMix64 + XorShift64\* PRNG, sorting & binary search, and test assertions |
 
 ---
 

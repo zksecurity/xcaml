@@ -6,7 +6,7 @@ This document is the persistent reference for coding agents and engineers workin
 
 ```text
 /home/dev/xcaml/
-├── Makefile                    # Builds OCaml backend (`make ocaml`), XCaml compiler, 45-module stdlib, CLI, tests
+├── Makefile                    # Builds OCaml backend (`make ocaml`), XCaml compiler, 62-module stdlib, CLI, tests
 ├── src/
 │   ├── xcaml_ast.ml            # XCaml surface AST with exact Location.t spans
 │   ├── xcaml_lexer.ml          # Hand-written UTF-8/ASCII lexer with precise spans & recovery
@@ -24,19 +24,19 @@ This document is the persistent reference for coding agents and engineers workin
 │   └── xcamlup_main.ml         # Rustup-style toolchain manager (`xcamlup`)
 ├── runtime/
 │   └── xcaml_prelude.ml        # Tier-1 minimal runtime (__xc_0..__xc_12, Result, Option, Xc_rt OS primitives)
-├── stdlib/                     # Tier-2 batteries-included Go + Rust stdlib written in pure XCaml (45 modules)
+├── stdlib/                     # Tier-2 batteries-included Go + Rust stdlib written in pure XCaml (62 modules)
 │   ├── core/                   # option.xc, result.xc, convert.xc, iter.xc
-│   ├── collections/            # list.xc, vec.xc, hashmap.xc, hashset.xc, deque.xc, heap.xc
-│   ├── text/                   # string.xc, fmt.xc, regex.xc, template.xc, utf8.xc, html.xc
-│   ├── io/                     # io.xc, bufio.xc, fs.xc, path.xc
+│   ├── collections/            # list.xc, vec.xc, hashmap.xc, hashset.xc, deque.xc, heap.xc, numarray.xc
+│   ├── text/                   # string.xc, fmt.xc, regex.xc, template.xc, utf8.xc, html.xc, tabwriter.xc
+│   ├── io/                     # io.xc, bufio.xc, fs.xc, path.xc, glob.xc
 │   ├── os/                     # env.xc, process.xc, flag.xc, log.xc, time.xc
 │   ├── sync/                   # sync.xc (Domain/Atomic/Mutex/WaitGroup/Once/RwLock), chan.xc, context.xc
-│   ├── net/                    # tcp.xc, http.xc, url.xc
-│   ├── encoding/               # bytes.xc, codec.xc, json.xc, csv.xc
+│   ├── net/                    # tcp.xc, http.xc (Router/cookies/chunked), url.xc, netip.xc, mime.xc, websocket.xc
+│   ├── encoding/               # bytes.xc, codec.xc, base32.xc, pem.xc, asn1.xc, json.xc, csv.xc, toml.xc, xml.xc, png.xc
 │   ├── compress/               # compress.xc (DEFLATE, ZLIB, GZIP)
 │   ├── archive/                # archive.xc (TAR, ZIP)
-│   ├── crypto/                 # sha256.xc, aes.xc, chacha.xc, hash.xc
-│   ├── math/                   # math.xc, rand.xc, sort.xc
+│   ├── crypto/                 # sha256.xc, sha512.xc, aes.xc, chacha.xc, x25519.xc, ed25519.xc, x509.xc, hash.xc
+│   ├── math/                   # math.xc, bigint.xc, rand.xc, sort.xc
 │   └── testing/                # testing.xc
 ├── tests/                      # Parser, typecheck, diagnostic snapshot, stdlib, e2e native, and CLI tests
 ├── book/                       # The XCaml Programming Language Book (mdBook-compatible Markdown chapters)
@@ -58,13 +58,13 @@ This document is the persistent reference for coding agents and engineers workin
 make ocaml
 ```
 
-### 2. Build XCaml Toolchain (`xcaml`, `xcamlc`, `xcamlup`, prelude & 45-module `stdlib`)
+### 2. Build XCaml Toolchain (`xcaml`, `xcamlc`, `xcamlup`, prelude & 62-module `stdlib`)
 
 ```bash
 make
 ```
 
-This builds native binaries linked directly against the fork's `compilerlibs/ocamlcommon.cmxa` and `compilerlibs/ocamloptcomp.cmxa`, compiles all 45 `stdlib/<category>/*.xc` modules into `xcaml_std.cmxa`, and installs them into `_install/bin/` and `_install/lib/xcaml/`.
+This builds native binaries linked directly against the fork's `compilerlibs/ocamlcommon.cmxa` and `compilerlibs/ocamloptcomp.cmxa`, compiles all 62 `stdlib/<category>/*.xc` modules into `xcaml_std.cmxa`, and installs them into `_install/bin/` and `_install/lib/xcaml/`.
 
 ### 3. Run XCaml Test Suite
 
@@ -76,7 +76,7 @@ Runs:
 - Lexer & parser unit tests (including syntax error recovery)
 - Positive & negative type-checking tests (including arity mismatch, type mismatch, private visibility, exhaustiveness)
 - Diagnostic snapshot tests (both human-readable multi-span rendering and JSON schema)
-- End-to-end native compilation & stdlib vector tests (48 tests)
+- End-to-end native compilation, OCaml fork feature (#1-#6), & stdlib vector tests (59 tests)
 - Unified CLI integration tests (`new`, `build`, `run`, `check`, `test`, `fmt`, `lint`, `fix`, `explain`, `type-of`, `symbols`, `xcamlup`)
 
 ### 4. Run Upstream OCaml Regression Tests

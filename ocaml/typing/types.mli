@@ -780,3 +780,9 @@ val set_univar: type_expr option ref -> type_expr -> unit
 val link_kind: inside:field_kind -> field_kind -> unit
 val link_commu: inside:commutable -> commutable -> unit
 val set_commu_ok: commutable -> unit
+
+(* XCaml unifier constraint provenance hooks (opt-in, zero-cost when disabled) *)
+val xc_provenance_enabled : bool ref
+val xc_current_loc : Location.t ref
+val xc_reset_provenance : unit -> unit
+val xc_lookup_provenance : type_expr -> (Location.t * type_expr) option

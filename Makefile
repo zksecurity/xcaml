@@ -31,7 +31,7 @@ CORE_MODULES := \
 
 CORE_CMXS := $(addprefix $(SRC_BUILD)/,$(addsuffix .cmx,$(CORE_MODULES)))
 
-# Hierarchical pure-XCaml stdlib modules (cat/mod -> Xc_std__cat__mod), in dependency order (45 modules)
+# Hierarchical pure-XCaml stdlib modules (cat/mod -> Xc_std__cat__mod), in dependency order (60 modules)
 STD_MODULES := \
 	core/option \
 	core/result \
@@ -43,28 +43,45 @@ STD_MODULES := \
 	collections/hashset \
 	collections/deque \
 	collections/heap \
+	collections/numarray \
 	math/math \
+	math/bigint \
 	text/string \
 	encoding/bytes \
 	crypto/hash \
 	io/path \
 	encoding/codec \
+	encoding/base32 \
+	encoding/pem \
+	encoding/asn1 \
 	crypto/sha256 \
+	crypto/sha512 \
 	crypto/aes \
 	crypto/chacha \
+	crypto/x25519 \
+	crypto/ed25519 \
+	crypto/x509 \
 	compress/compress \
 	archive/archive \
+	encoding/png \
 	math/rand \
 	encoding/json \
 	encoding/csv \
+	encoding/toml \
 	text/regex \
 	net/url \
+	net/netip \
+	net/mime \
+	net/websocket \
 	text/utf8 \
 	text/html \
+	encoding/xml \
 	text/template \
+	text/tabwriter \
 	io/io \
 	io/fs \
 	io/bufio \
+	io/glob \
 	os/env \
 	os/time \
 	os/process \
@@ -97,7 +114,7 @@ $(RUNTIME_BUILD) $(SRC_BUILD) $(BIN_BUILD):
 $(RUNTIME_BUILD)/xcaml_prelude.cmx: runtime/xcaml_prelude.ml | $(RUNTIME_BUILD)
 	$(OCAMLOPT) -O2 -I $(UNIX_DIR) -c -o $(RUNTIME_BUILD)/xcaml_prelude.cmx runtime/xcaml_prelude.ml
 
-$(SRC_BUILD)/%.cmx: src/%.ml | $(SRC_BUILD)
+$(SRC_BUILD)/%.cmx: src/%.ml $(COMPLIBS_DIR)/ocamlcommon.cmxa $(COMPLIBS_DIR)/ocamloptcomp.cmxa | $(SRC_BUILD)
 	$(OCAMLOPT) $(OCAMLFLAGS) -c -o $@ $<
 
 # Explicit compiler module dependency order
@@ -140,20 +157,35 @@ $(RUNTIME_BUILD)/xc_std__collections__deque.cmx: $(RUNTIME_BUILD)/xc_std__collec
 $(RUNTIME_BUILD)/xc_std__collections__heap.cmx: $(RUNTIME_BUILD)/xc_std__collections__list.cmx
 $(RUNTIME_BUILD)/xc_std__encoding__bytes.cmx: $(RUNTIME_BUILD)/xc_std__collections__list.cmx
 $(RUNTIME_BUILD)/xc_std__io__path.cmx: $(RUNTIME_BUILD)/xc_std__collections__list.cmx $(RUNTIME_BUILD)/xc_std__text__string.cmx
+$(RUNTIME_BUILD)/xc_std__io__glob.cmx: $(RUNTIME_BUILD)/xc_std__collections__list.cmx $(RUNTIME_BUILD)/xc_std__io__fs.cmx $(RUNTIME_BUILD)/xc_std__io__path.cmx $(RUNTIME_BUILD)/xc_std__text__string.cmx
 $(RUNTIME_BUILD)/xc_std__encoding__codec.cmx: $(RUNTIME_BUILD)/xc_std__text__string.cmx
-$(RUNTIME_BUILD)/xc_std__crypto__sha256.cmx: $(RUNTIME_BUILD)/xc_std__encoding__bytes.cmx $(RUNTIME_BUILD)/xc_std__encoding__codec.cmx
+$(RUNTIME_BUILD)/xc_std__encoding__base32.cmx: $(RUNTIME_BUILD)/xc_std__text__string.cmx
+$(RUNTIME_BUILD)/xc_std__encoding__pem.cmx: $(RUNTIME_BUILD)/xc_std__encoding__codec.cmx $(RUNTIME_BUILD)/xc_std__collections__list.cmx $(RUNTIME_BUILD)/xc_std__text__string.cmx
+$(RUNTIME_BUILD)/xc_std__encoding__asn1.cmx: $(RUNTIME_BUILD)/xc_std__collections__list.cmx $(RUNTIME_BUILD)/xc_std__text__string.cmx
+$(RUNTIME_BUILD)/xc_std__crypto__sha256.cmx: $(RUNTIME_BUILD)/xc_std__core__option.cmx $(RUNTIME_BUILD)/xc_std__collections__numarray.cmx $(RUNTIME_BUILD)/xc_std__encoding__bytes.cmx $(RUNTIME_BUILD)/xc_std__encoding__codec.cmx
+$(RUNTIME_BUILD)/xc_std__crypto__sha512.cmx: $(RUNTIME_BUILD)/xc_std__core__option.cmx $(RUNTIME_BUILD)/xc_std__collections__numarray.cmx $(RUNTIME_BUILD)/xc_std__encoding__bytes.cmx $(RUNTIME_BUILD)/xc_std__encoding__codec.cmx
 $(RUNTIME_BUILD)/xc_std__crypto__aes.cmx: $(RUNTIME_BUILD)/xc_std__encoding__bytes.cmx $(RUNTIME_BUILD)/xc_std__crypto__sha256.cmx
-$(RUNTIME_BUILD)/xc_std__crypto__chacha.cmx: $(RUNTIME_BUILD)/xc_std__encoding__bytes.cmx $(RUNTIME_BUILD)/xc_std__crypto__sha256.cmx
+$(RUNTIME_BUILD)/xc_std__crypto__chacha.cmx: $(RUNTIME_BUILD)/xc_std__core__option.cmx $(RUNTIME_BUILD)/xc_std__collections__numarray.cmx $(RUNTIME_BUILD)/xc_std__encoding__bytes.cmx $(RUNTIME_BUILD)/xc_std__crypto__sha256.cmx
+$(RUNTIME_BUILD)/xc_std__crypto__x25519.cmx: $(RUNTIME_BUILD)/xc_std__math__bigint.cmx $(RUNTIME_BUILD)/xc_std__crypto__sha256.cmx
+$(RUNTIME_BUILD)/xc_std__crypto__ed25519.cmx: $(RUNTIME_BUILD)/xc_std__math__bigint.cmx $(RUNTIME_BUILD)/xc_std__crypto__sha256.cmx $(RUNTIME_BUILD)/xc_std__crypto__sha512.cmx
+$(RUNTIME_BUILD)/xc_std__crypto__x509.cmx: $(RUNTIME_BUILD)/xc_std__encoding__asn1.cmx $(RUNTIME_BUILD)/xc_std__encoding__codec.cmx $(RUNTIME_BUILD)/xc_std__encoding__pem.cmx $(RUNTIME_BUILD)/xc_std__collections__list.cmx $(RUNTIME_BUILD)/xc_std__text__string.cmx
 $(RUNTIME_BUILD)/xc_std__compress__compress.cmx: $(RUNTIME_BUILD)/xc_std__encoding__bytes.cmx $(RUNTIME_BUILD)/xc_std__crypto__hash.cmx
 $(RUNTIME_BUILD)/xc_std__archive__archive.cmx: $(RUNTIME_BUILD)/xc_std__encoding__bytes.cmx $(RUNTIME_BUILD)/xc_std__compress__compress.cmx $(RUNTIME_BUILD)/xc_std__crypto__hash.cmx $(RUNTIME_BUILD)/xc_std__collections__list.cmx $(RUNTIME_BUILD)/xc_std__text__string.cmx
+$(RUNTIME_BUILD)/xc_std__encoding__png.cmx: $(RUNTIME_BUILD)/xc_std__compress__compress.cmx $(RUNTIME_BUILD)/xc_std__crypto__hash.cmx $(RUNTIME_BUILD)/xc_std__encoding__bytes.cmx
 $(RUNTIME_BUILD)/xc_std__math__rand.cmx: $(RUNTIME_BUILD)/xc_std__collections__list.cmx
 $(RUNTIME_BUILD)/xc_std__encoding__json.cmx: $(RUNTIME_BUILD)/xc_std__collections__list.cmx $(RUNTIME_BUILD)/xc_std__text__string.cmx
 $(RUNTIME_BUILD)/xc_std__encoding__csv.cmx: $(RUNTIME_BUILD)/xc_std__collections__list.cmx
+$(RUNTIME_BUILD)/xc_std__encoding__toml.cmx: $(RUNTIME_BUILD)/xc_std__collections__list.cmx $(RUNTIME_BUILD)/xc_std__text__string.cmx
 $(RUNTIME_BUILD)/xc_std__text__regex.cmx: $(RUNTIME_BUILD)/xc_std__collections__list.cmx
 $(RUNTIME_BUILD)/xc_std__net__url.cmx: $(RUNTIME_BUILD)/xc_std__collections__list.cmx $(RUNTIME_BUILD)/xc_std__text__string.cmx
+$(RUNTIME_BUILD)/xc_std__net__netip.cmx: $(RUNTIME_BUILD)/xc_std__collections__list.cmx $(RUNTIME_BUILD)/xc_std__text__string.cmx
+$(RUNTIME_BUILD)/xc_std__net__mime.cmx: $(RUNTIME_BUILD)/xc_std__collections__list.cmx $(RUNTIME_BUILD)/xc_std__text__string.cmx
+$(RUNTIME_BUILD)/xc_std__net__websocket.cmx: $(RUNTIME_BUILD)/xc_std__core__option.cmx $(RUNTIME_BUILD)/xc_std__collections__numarray.cmx $(RUNTIME_BUILD)/xc_std__encoding__bytes.cmx $(RUNTIME_BUILD)/xc_std__encoding__codec.cmx $(RUNTIME_BUILD)/xc_std__text__string.cmx
 $(RUNTIME_BUILD)/xc_std__text__utf8.cmx: $(RUNTIME_BUILD)/xc_std__collections__list.cmx
 $(RUNTIME_BUILD)/xc_std__text__html.cmx: $(RUNTIME_BUILD)/xc_std__text__utf8.cmx
+$(RUNTIME_BUILD)/xc_std__encoding__xml.cmx: $(RUNTIME_BUILD)/xc_std__text__html.cmx $(RUNTIME_BUILD)/xc_std__collections__list.cmx $(RUNTIME_BUILD)/xc_std__text__string.cmx
 $(RUNTIME_BUILD)/xc_std__text__template.cmx: $(RUNTIME_BUILD)/xc_std__text__html.cmx $(RUNTIME_BUILD)/xc_std__collections__list.cmx $(RUNTIME_BUILD)/xc_std__text__string.cmx
+$(RUNTIME_BUILD)/xc_std__text__tabwriter.cmx: $(RUNTIME_BUILD)/xc_std__collections__list.cmx $(RUNTIME_BUILD)/xc_std__text__string.cmx
 $(RUNTIME_BUILD)/xc_std__net__tcp.cmx: $(RUNTIME_BUILD)/xc_std__text__string.cmx
 $(RUNTIME_BUILD)/xc_std__net__http.cmx: $(RUNTIME_BUILD)/xc_std__collections__list.cmx $(RUNTIME_BUILD)/xc_std__net__tcp.cmx $(RUNTIME_BUILD)/xc_std__text__string.cmx $(RUNTIME_BUILD)/xc_std__net__url.cmx
 $(RUNTIME_BUILD)/xc_std__os__flag.cmx: $(RUNTIME_BUILD)/xc_std__collections__hashmap.cmx $(RUNTIME_BUILD)/xc_std__collections__list.cmx $(RUNTIME_BUILD)/xc_std__text__string.cmx

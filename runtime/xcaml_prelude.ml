@@ -256,6 +256,40 @@ module Xc_rt = struct
   let arr_of_list (Xc_pack1 xs) = Stdlib.Array.of_list xs
   let arr_to_list (Xc_pack1 a) = Stdlib.Array.to_list a
 
+  (* Native unboxed contiguous numeric arrays (Bigarray.Array1 -> direct native mov in asmcomp/cmmgen.ml, zero per-element heap boxing!) *)
+  type xc_t_U32Array = (int32, Bigarray.int32_elt, Bigarray.c_layout) Bigarray.Array1.t
+  type xc_t_U64Array = (int64, Bigarray.int64_elt, Bigarray.c_layout) Bigarray.Array1.t
+  type xc_t_I64Array = (int64, Bigarray.int64_elt, Bigarray.c_layout) Bigarray.Array1.t
+  type xc_t_F64Array = (float, Bigarray.float64_elt, Bigarray.c_layout) Bigarray.Array1.t
+
+  let u32arr_make (Xc_pack2 (n, Xc_u32 init)) =
+    let a = Bigarray.Array1.create Bigarray.int32 Bigarray.c_layout (Stdlib.max 0 n) in
+    Bigarray.Array1.fill a init; a
+  let u32arr_len (Xc_pack1 a) = Bigarray.Array1.dim a
+  let u32arr_get (Xc_pack2 (a, i)) = Xc_u32 (Bigarray.Array1.unsafe_get a i)
+  let u32arr_set (Xc_pack3 (a, i, Xc_u32 v)) = Bigarray.Array1.unsafe_set a i v
+
+  let u64arr_make (Xc_pack2 (n, Xc_u64 init)) =
+    let a = Bigarray.Array1.create Bigarray.int64 Bigarray.c_layout (Stdlib.max 0 n) in
+    Bigarray.Array1.fill a init; a
+  let u64arr_len (Xc_pack1 a) = Bigarray.Array1.dim a
+  let u64arr_get (Xc_pack2 (a, i)) = Xc_u64 (Bigarray.Array1.unsafe_get a i)
+  let u64arr_set (Xc_pack3 (a, i, Xc_u64 v)) = Bigarray.Array1.unsafe_set a i v
+
+  let i64arr_make (Xc_pack2 (n, init)) =
+    let a = Bigarray.Array1.create Bigarray.int64 Bigarray.c_layout (Stdlib.max 0 n) in
+    Bigarray.Array1.fill a init; a
+  let i64arr_len (Xc_pack1 a) = Bigarray.Array1.dim a
+  let i64arr_get (Xc_pack2 (a, i)) = Bigarray.Array1.unsafe_get a i
+  let i64arr_set (Xc_pack3 (a, i, v)) = Bigarray.Array1.unsafe_set a i v
+
+  let f64arr_make (Xc_pack2 (n, init)) =
+    let a = Bigarray.Array1.create Bigarray.float64 Bigarray.c_layout (Stdlib.max 0 n) in
+    Bigarray.Array1.fill a init; a
+  let f64arr_len (Xc_pack1 a) = Bigarray.Array1.dim a
+  let f64arr_get (Xc_pack2 (a, i)) = Bigarray.Array1.unsafe_get a i
+  let f64arr_set (Xc_pack3 (a, i, v)) = Bigarray.Array1.unsafe_set a i v
+
   (* OS cryptographic randomness (/dev/urandom) *)
   let os_random_bytes (Xc_pack1 n) =
     if n <= 0 then Ok ""

@@ -3,6 +3,8 @@
 // Translated from Go `golang.org/x/crypto/chacha20poly1305`, `crypto/hkdf`, and `crypto/pbkdf2`.
 
 use std::bytes;
+use std::collections::numarray;
+use std::core::option;
 use std::crypto;
 
 // ======================================================================
@@ -10,17 +12,14 @@ use std::crypto;
 // ======================================================================
 
 fn get_u32_le_unchecked(s: String, off: Int) -> UInt32 {
-    match bytes::get_u32_le(s, off) {
-        Some(v) => v,
-        None => 0u32,
-    }
+    bytes::get_u32_le(s, off).unwrap_or(0u32)
 }
 
-fn chacha_quarter_round(w: Array<UInt32>, a: Int, b: Int, c: Int, d: Int) -> Unit {
-    let mut va: UInt32 = rt::arr_get(w, a);
-    let mut vb: UInt32 = rt::arr_get(w, b);
-    let mut vc: UInt32 = rt::arr_get(w, c);
-    let mut vd: UInt32 = rt::arr_get(w, d);
+fn chacha_quarter_round(w: numarray::U32Array, a: Int, b: Int, c: Int, d: Int) -> Unit {
+    let mut va = numarray::u32_get_unchecked(w, a);
+    let mut vb = numarray::u32_get_unchecked(w, b);
+    let mut vc = numarray::u32_get_unchecked(w, c);
+    let mut vd = numarray::u32_get_unchecked(w, d);
 
     va = va + vb;
     vd = rt::u32_rotl(rt::u32_xor(vd, va), 16);
@@ -34,36 +33,35 @@ fn chacha_quarter_round(w: Array<UInt32>, a: Int, b: Int, c: Int, d: Int) -> Uni
     vc = vc + vd;
     vb = rt::u32_rotl(rt::u32_xor(vb, vc), 7);
 
-    rt::arr_set(w, a, va);
-    rt::arr_set(w, b, vb);
-    rt::arr_set(w, c, vc);
-    rt::arr_set(w, d, vd);
+    numarray::u32_set_unchecked(w, a, va);
+    numarray::u32_set_unchecked(w, b, vb);
+    numarray::u32_set_unchecked(w, c, vc);
+    numarray::u32_set_unchecked(w, d, vd);
 }
 
 fn chacha20_block_raw(key32: String, counter: UInt32, nonce12: String) -> String {
-    let state = rt::arr_make(16, 0u32);
+    let state = numarray::u32_make(16, 0u32);
     // "expand 32-byte k"
-    rt::arr_set(state, 0, 0x61707865u32);
-    rt::arr_set(state, 1, 0x3320646eu32);
-    rt::arr_set(state, 2, 0x79622d32u32);
-    rt::arr_set(state, 3, 0x6b206574u32);
+    numarray::u32_set_unchecked(state, 0, 0x61707865u32);
+    numarray::u32_set_unchecked(state, 1, 0x3320646eu32);
+    numarray::u32_set_unchecked(state, 2, 0x79622d32u32);
+    numarray::u32_set_unchecked(state, 3, 0x6b206574u32);
 
     let mut i = 0;
     while i < 8 {
-        rt::arr_set(state, 4 + i, get_u32_le_unchecked(key32, i * 4));
+        numarray::u32_set_unchecked(state, 4 + i, get_u32_le_unchecked(key32, i * 4));
         i = i + 1;
     }
 
-    rt::arr_set(state, 12, counter);
-    rt::arr_set(state, 13, get_u32_le_unchecked(nonce12, 0));
-    rt::arr_set(state, 14, get_u32_le_unchecked(nonce12, 4));
-    rt::arr_set(state, 15, get_u32_le_unchecked(nonce12, 8));
+    numarray::u32_set_unchecked(state, 12, counter);
+    numarray::u32_set_unchecked(state, 13, get_u32_le_unchecked(nonce12, 0));
+    numarray::u32_set_unchecked(state, 14, get_u32_le_unchecked(nonce12, 4));
+    numarray::u32_set_unchecked(state, 15, get_u32_le_unchecked(nonce12, 8));
 
-    let w = rt::arr_make(16, 0u32);
+    let w = numarray::u32_make(16, 0u32);
     let mut k = 0;
     while k < 16 {
-        let s: UInt32 = rt::arr_get(state, k);
-        rt::arr_set(w, k, s);
+        numarray::u32_set_unchecked(w, k, numarray::u32_get_unchecked(state, k));
         k = k + 1;
     }
 
@@ -86,8 +84,8 @@ fn chacha20_block_raw(key32: String, counter: UInt32, nonce12: String) -> String
     let out = rt::buf_new(64);
     let mut j = 0;
     while j < 16 {
-        let wj: UInt32 = rt::arr_get(w, j);
-        let sj: UInt32 = rt::arr_get(state, j);
+        let wj = numarray::u32_get_unchecked(w, j);
+        let sj = numarray::u32_get_unchecked(state, j);
         rt::buf_push_str(out, bytes::put_u32_le(wj + sj));
         j = j + 1;
     }
@@ -108,7 +106,7 @@ pub fn chacha20_block(key32: String, counter: UInt32, nonce12: String) -> Result
 fn chacha20_xor_raw(key32: String, counter: UInt32, nonce12: String, data: String) -> String {
     let data_len = rt::str_len(data);
     let out = rt::buf_new(data_len);
-    let mut ctr: UInt32 = counter;
+    let mut ctr = counter;
     let mut off = 0;
     while off < data_len {
         let ks = chacha20_block_raw(key32, ctr, nonce12);

@@ -139,3 +139,8 @@ exception Error of Location.t * Env.t * error
 exception Error_forward of Location.error
 
 val report_error: Env.t -> loc:Location.t -> error -> Location.error
+
+(* XCaml multi-error recovery hooks (opt-in, off by default for upstream OCaml) *)
+val xc_recover_errors : bool ref
+val xc_reset_errors : unit -> unit
+val xc_get_errors : unit -> exn list

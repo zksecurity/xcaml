@@ -403,11 +403,11 @@ pub fn ctr_xor(key: String, iv16: String, data: String) -> Result<String, String
 // GF(2^128) multiplication per NIST SP 800-38D Algorithm 1.
 // Polynomial: x^128 + x^7 + x^2 + x + 1 (R = 0xE1000000_00000000 in high word).
 fn ghash_mul(x_hi: UInt64, x_lo: UInt64, h_hi: UInt64, h_lo: UInt64) -> (UInt64, UInt64) {
-    let mut z_hi: UInt64 = 0u64;
-    let mut z_lo: UInt64 = 0u64;
-    let mut v_hi: UInt64 = h_hi;
-    let mut v_lo: UInt64 = h_lo;
-    let r_poly: UInt64 = 0xe100000000000000u64;
+    let mut z_hi = 0u64;
+    let mut z_lo = 0u64;
+    let mut v_hi = h_hi;
+    let mut v_lo = h_lo;
+    let r_poly = 0xe100000000000000u64;
 
     let mut i = 0;
     while i < 128 {
@@ -434,7 +434,7 @@ fn ghash_mul(x_hi: UInt64, x_lo: UInt64, h_hi: UInt64, h_lo: UInt64) -> (UInt64,
 }
 
 fn read_u64_be_padded(data: String, off: Int, total_len: Int) -> UInt64 {
-    let mut acc: UInt64 = 0u64;
+    let mut acc = 0u64;
     let mut i = 0;
     while i < 8 {
         let idx = off + i;
@@ -446,8 +446,8 @@ fn read_u64_be_padded(data: String, off: Int, total_len: Int) -> UInt64 {
 }
 
 fn state_to_u64_pair(st: Array<Int>) -> (UInt64, UInt64) {
-    let mut hi: UInt64 = 0u64;
-    let mut lo: UInt64 = 0u64;
+    let mut hi = 0u64;
+    let mut lo = 0u64;
     let mut i = 0;
     while i < 8 {
         hi = rt::u64_or(rt::u64_shl(hi, 8), rt::u64_of_int(rt::arr_get(st, i)));
@@ -459,8 +459,8 @@ fn state_to_u64_pair(st: Array<Int>) -> (UInt64, UInt64) {
 
 fn ghash_update_bytes(y_hi: UInt64, y_lo: UInt64, h_hi: UInt64, h_lo: UInt64, data: String) -> (UInt64, UInt64) {
     let n = rt::str_len(data);
-    let mut cur_hi: UInt64 = y_hi;
-    let mut cur_lo: UInt64 = y_lo;
+    let mut cur_hi = y_hi;
+    let mut cur_lo = y_lo;
     let mut off = 0;
     while off < n {
         let b_hi = read_u64_be_padded(data, off, n);
@@ -528,8 +528,8 @@ fn gcm_compute_tag(rk: Array<Int>, nr: Int, j0: Array<Int>, aad: String, ct: Str
     let (y1_hi, y1_lo) = ghash_update_bytes(0u64, 0u64, h_hi, h_lo, aad);
     let (y2_hi, y2_lo) = ghash_update_bytes(y1_hi, y1_lo, h_hi, h_lo, ct);
 
-    let aad_bits: UInt64 = rt::u64_of_int(rt::str_len(aad)) * 8u64;
-    let ct_bits: UInt64 = rt::u64_of_int(rt::str_len(ct)) * 8u64;
+    let aad_bits = rt::u64_of_int(rt::str_len(aad)) * 8u64;
+    let ct_bits = rt::u64_of_int(rt::str_len(ct)) * 8u64;
     let (s_hi, s_lo) = ghash_mul(rt::u64_xor(y2_hi, aad_bits), rt::u64_xor(y2_lo, ct_bits), h_hi, h_lo);
 
     // Tag = S XOR AES_K(J0)

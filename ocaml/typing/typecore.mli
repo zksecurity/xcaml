@@ -255,6 +255,7 @@ type error =
   | Optional_poly_param of string
   | Cannot_unify_tfunctor_to_tarrow of Errortrace.unification_error
   | Cannot_omit_tfunctor_argument of Ident.Unscoped.t * type_expr
+  | Xcaml_error of string * string
 
 exception Error of Location.t * Env.t * error
 exception Error_forward of Location.error

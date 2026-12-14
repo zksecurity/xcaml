@@ -2359,6 +2359,40 @@ let check_package_closed ~loc ~env ~typ fl =
 
 let not_principal msg = Warnings.Not_principal (Format_doc.Doc.msg msg)
 
+let xc_recover_errors = ref false
+let xc_collected_errors : exn list ref = ref []
+let xc_reset_errors () = xc_collected_errors := []
+let xc_get_errors () = List.rev !xc_collected_errors
+
+let rec xc_pat_vars acc (pat : Parsetree.pattern) =
+  match pat.ppat_desc with
+  | Ppat_var name -> name :: acc
+  | Ppat_alias (p, name) -> xc_pat_vars (name :: acc) p
+  | Ppat_constraint (p, _) | Ppat_open (_, p) -> xc_pat_vars acc p
+  | Ppat_tuple (ps, _) -> List.fold_left (fun a (_, p) -> xc_pat_vars a p) acc ps
+  | Ppat_construct (_, Some (_, p)) -> xc_pat_vars acc p
+  | Ppat_record (fs, _) -> List.fold_left (fun a (_, p) -> xc_pat_vars a p) acc fs
+  | _ -> acc
+
+let xc_poison_env_for_item env (pstr : Parsetree.structure_item) =
+  match pstr.pstr_desc with
+  | Pstr_value (_, vbs) ->
+      List.fold_left (fun env vb ->
+        let names = xc_pat_vars [] vb.pvb_pat in
+        List.fold_left (fun env { Location.txt; loc } ->
+          let id = Ident.create_local txt in
+          let vd = {
+            Types.val_type = Btype.newgenty (Tvar None);
+            val_kind = Val_reg;
+            val_loc = loc;
+            val_attributes = [];
+            val_uid = Types.Uid.mk ~current_unit:(Env.get_current_unit ());
+          } in
+          Env.add_value id vd env
+        ) env names
+      ) env vbs
+  | _ -> env
+
 let rec type_module ?(alias=false) ~strengthen ~funct_body anchor env smod =
   Builtin_attributes.warning_scope smod.pmod_attributes
     (fun () -> type_module_aux ~alias ~strengthen ~funct_body anchor env smod)
@@ -2727,15 +2761,31 @@ and type_structure ?(toplevel = false) ~funct_body anchor env sstr =
     | [] -> ([], [], shape_map, env)
     | pstr :: srem ->
         let previous_saved_types = Cmt_format.get_saved_types () in
-        let str, sg, shape_map, new_env =
+        let attempt () =
           type_str_item ~names ~toplevel ~funct_body anchor env shape_map pstr
         in
-        Cmt_format.set_saved_types (Cmt_format.Partial_structure_item str
-                                    :: previous_saved_types);
-        let (str_rem, sig_rem, shape_map, final_env) =
-          type_struct new_env shape_map srem
-        in
-        (str :: str_rem, sg @ sig_rem, shape_map, final_env)
+        if not !xc_recover_errors then begin
+          let str, sg, shape_map, new_env = attempt () in
+          Cmt_format.set_saved_types (Cmt_format.Partial_structure_item str
+                                      :: previous_saved_types);
+          let (str_rem, sig_rem, shape_map, final_env) =
+            type_struct new_env shape_map srem
+          in
+          (str :: str_rem, sg @ sig_rem, shape_map, final_env)
+        end else begin
+          match attempt () with
+          | str, sg, shape_map, new_env ->
+              Cmt_format.set_saved_types (Cmt_format.Partial_structure_item str
+                                          :: previous_saved_types);
+              let (str_rem, sig_rem, shape_map, final_env) =
+                type_struct new_env shape_map srem
+              in
+              (str :: str_rem, sg @ sig_rem, shape_map, final_env)
+          | exception ((Typecore.Error _ | Typetexp.Error _ | Typedecl.Error _ | Env.Error _) as exn) ->
+              xc_collected_errors := exn :: !xc_collected_errors;
+              let poison_env = xc_poison_env_for_item env pstr in
+              type_struct poison_env shape_map srem
+        end
   in
   let previous_saved_types = Cmt_format.get_saved_types () in
   let run () =

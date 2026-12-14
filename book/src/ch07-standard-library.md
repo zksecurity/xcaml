@@ -1,8 +1,8 @@
 # 7. The Batteries-Included Standard Library
 
-Inspired by Go's batteries-included practicality and Rust's type-safe collections, XCaml ships with **45 pure-XCaml `std::*` modules organized into 13 hierarchical namespaces** under `stdlib/<category>/*.xc` (compiled into `xcaml_std.cmxa` and linked automatically). Both full nested imports (`use std::crypto::aes;`, `use std::collections::vec;`, `use std::encoding::json;`) and ergonomic top-level aliases (`use std::json;`, `use std::list;`) resolve cleanly.
+Inspired by Go's batteries-included practicality and Rust's type-safe collections, XCaml ships with **62 pure-XCaml `std::*` modules organized into 13 hierarchical namespaces** under `stdlib/<category>/*.xc` (compiled into `xcaml_std.cmxa` and linked automatically). Both full nested imports (`use std::crypto::ed25519;`, `use std::collections::numarray;`, `use std::encoding::toml;`) and ergonomic top-level aliases (`use std::json;`, `use std::list;`) resolve cleanly.
 
-## Module Reference (45 Modules across 13 Namespaces)
+## Module Reference (62 Modules across 13 Namespaces)
 
 ### `std::core::*` & `std::collections::*`
 
@@ -18,6 +18,7 @@ Inspired by Go's batteries-included practicality and Rust's type-safe collection
 | `std::collections::hashset` (`std::hashset`) | Rust `HashSet` | `new`, `from_list`, `insert`, `remove`, `contains`, `union`, `intersection`, `difference`, `is_subset` |
 | `std::collections::deque` (`std::deque`) | Rust `VecDeque` | O(1) circular ring buffer: `push_front`, `push_back`, `pop_front`, `pop_back`, `front`, `back`, `get` |
 | `std::collections::heap` (`std::heap`) | Rust `BinaryHeap` / Go `container/heap` | Priority queue: `new(cmp)`, `min_int_heap`, `max_int_heap`, `push`, `pop`, `peek`, `to_sorted_list` |
+| `std::collections::numarray` (`std::numarray`) | Unboxed `Bigarray` / Rust slices | Contiguous zero-GC-scan `U32Array`, `U64Array`, `I64Array`, `F64Array` with bounds-checked (`Option`/`Result`) and `_unchecked` accessors |
 
 ### `std::io::*`, `std::os::*` & `std::sync::*`
 
@@ -42,6 +43,13 @@ Inspired by Go's batteries-included practicality and Rust's type-safe collection
 | `std::json` | `encoding/json` | Pure-XCaml `parse`, `stringify`, `Json` ADT, `get`, `as_string`, `as_number`, `as_bool`, `as_array` |
 | `std::csv` | `encoding/csv` | Pure-XCaml RFC 4180 `parse`, `parse_with_delimiter`, `stringify`, `stringify_row` |
 | `std::encoding` | `encoding/hex`, `encoding/base64` | Pure-XCaml `hex_encode`/`hex_decode`, RFC 4648 `base64_encode`/`base64_decode` |
+| `std::encoding::base32` (`std::base32`) | `encoding/base32` | RFC 4648 Base32 `encode`, `encode_no_pad`, `decode` |
+| `std::encoding::pem` (`std::pem`) | `encoding/pem` | RFC 7468 PEM `encode`, `decode`, `decode_all` |
+| `std::encoding::asn1` (`std::asn1`) | `encoding/asn1` | ASN.1 DER `decode`, `encode`, `DerValue` ADT (OIDs, sequences, sets, context tags) |
+| `std::encoding::toml` (`std::toml`) | Rust `toml` | Pure-XCaml TOML `parse`, `get`, `get_path`, `stringify` |
+| `std::encoding::xml` (`std::xml`) | `encoding/xml` | Pure-XCaml XML DOM `parse`, `attr`, `find_child`, `text_content`, `stringify` |
+| `std::encoding::png` (`std::png`) | `image/png` | Pure-XCaml RGBA/RGB PNG `new_rgba`, `get_pixel`, `encode`, `decode` (all 5 PNG filters) |
+| `std::text::tabwriter` (`std::tabwriter`) | `text/tabwriter` | Elastic column alignment `format_rows`, `format_tsv` |
 | `std::regex` | `regexp` | Pure-XCaml `compile`, `is_match`, `find`, `find_all`, `replace_all`, `split` |
 | `std::utf8` | `unicode/utf8` | Strict RFC 3629 `valid`, `decode_rune`, `encode_rune`, `rune_count`, `runes`, `from_runes` |
 | `std::html` | `html` | `escape_string`, `unescape_string` (named + decimal/hex numeric entities) |
@@ -54,6 +62,11 @@ Inspired by Go's batteries-included practicality and Rust's type-safe collection
 | Module | Go Equivalent | Highlights |
 |---|---|---|
 | `std::crypto` | `crypto/sha256`, `hmac`, `subtle`, `rand` | FIPS 180-4 `sha256_bytes`/`sha256_hex`, RFC 2104 `hmac_sha256_bytes`/`hmac_sha256_hex`, `constant_time_eq`, `random_bytes`/`random_hex`, `uuid_v4` |
+| `std::crypto::sha512` (`std::sha512`) | `crypto/sha512` | FIPS 180-4 `sha512_bytes`/`sha512_hex`, `sha384_bytes`/`sha384_hex`, RFC 2104 `hmac_sha512_*` |
+| `std::crypto::x25519` (`std::x25519`) | `crypto/ecdh` | RFC 7748 X25519 `scalar_mult`, `public_key`, `generate_keypair` |
+| `std::crypto::ed25519` (`std::ed25519`) | `crypto/ed25519` | RFC 8032 Ed25519 `public_key`, `sign`, `verify`, `generate_keypair` |
+| `std::crypto::x509` (`std::x509`) | `crypto/x509` | X.509 v3 DER/PEM certificate parsing (`parse_der`, `parse_pem`, `subject_cn`, `oid_name`) |
+| `std::math::bigint` (`std::bigint`) | `math/big` | Arbitrary-precision signed `BigInt` (`add`, `sub`, `mul`, `div_rem`, `pow`, `mod_pow`, `mod_inv`, `gcd`, Miller–Rabin `is_probable_prime`, hex/decimal/byte codecs) |
 | `std::aes` | `crypto/aes`, `crypto/cipher` | FIPS 197 AES-128/192/256 `encrypt_block`/`decrypt_block`, `ctr_xor`, NIST SP 800-38D `gcm_seal`/`gcm_open` |
 | `std::chacha` | `chacha20poly1305`, `hkdf`, `pbkdf2` | RFC 8439 `chacha20_block`/`chacha20_xor`, `poly1305`, `aead_seal`/`aead_open`, RFC 5869 `hkdf_sha256`, RFC 2898 `pbkdf2_hmac_sha256` |
 | `std::hash` | `hash/fnv`, `crc32`, `adler32` | `fnv1a_32`, `fnv1a_64`, IEEE `crc32_ieee`, RFC 1950 `adler32` |
@@ -68,7 +81,11 @@ Inspired by Go's batteries-included practicality and Rust's type-safe collection
 | Module | Go Equivalent | Highlights |
 |---|---|---|
 | `std::url` | `net/url` | RFC 3986 `parse`, `to_string`, `effective_port`, `query_escape`, `query_unescape`, `parse_query`, `encode_query` |
-| `std::http` | `net/http` | HTTP/1.1 `get`, `post`, `request`, `serve_once`, `parse_request`, `parse_response`, `format_response`, `text_response`, `json_response`, `header_get`, `status_text` |
+| `std::http` | `net/http` | HTTP/1.1 `get`, `post`, `request`, `serve_once`, `serve`, `Router` (`:param` extraction), cookies, RFC 9112 `decode_chunked`, `text_response`, `json_response` |
+| `std::net::netip` (`std::netip`) | `net/netip` / Rust `IpAddr` | Type-safe `IpAddr` (`V4`/`V6`), CIDR `Prefix`, `parse_addr`, `parse_prefix`, `prefix_contains`, `is_private`, `is_loopback` |
+| `std::net::mime` (`std::mime`) | `mime`, `mime/multipart` | `type_by_extension`, `parse_media_type`, `parse_multipart`, `format_multipart` |
+| `std::net::websocket` (`std::websocket`) | RFC 6455 WebSocket | `accept_key` (SHA-1), `encode_frame`, `decode_frame` (masked & unmasked) |
+| `std::io::glob` (`std::glob`) | `path/filepath.Glob` | Globstar `**` `match_pattern`, recursive `walk`, `glob_dir` |
 | `std::net` | `net` | `tcp_connect`, `tcp_listen`, `tcp_accept`, `tcp_read`, `tcp_write`, `tcp_read_all`, `tcp_close`, `http_get` |
 | `std::path` | `path/filepath` | `join`, `basename`, `dirname`, `extension`, `is_absolute`, `normalize` |
 | `std::fs` | `os` | `read_to_string`, `write_string`, `append_string`, `exists`, `is_dir`, `list_dir`, `mkdir_all`, `copy_file`, `remove_file` |

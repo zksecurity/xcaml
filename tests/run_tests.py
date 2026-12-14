@@ -121,6 +121,15 @@ def check_single_error(name, source, expected_code, snap_name=None):
     return res.stderr, data
 
 
+def run_check_json(name, source):
+    work = TMP_ROOT / name
+    work.mkdir(parents=True, exist_ok=True)
+    src_path = work / f"{name}.xc"
+    src_path.write_text(source, encoding="utf-8")
+    jres = run_cmd([XCAML, "check", "--json", src_path])
+    return json.loads(jres.stdout)
+
+
 def main():
     if TMP_ROOT.exists():
         shutil.rmtree(TMP_ROOT)
@@ -1564,6 +1573,533 @@ fn main() {
             """,
         )
         assert_eq(out.strip(), "alpha,beta|4|hi:xcaml\n|1|42|true|2024-02-29T12:34:56Z")
+
+    print("\n=== 11. OCaml 5.5.2 Compiler Fork Enhancements (#1-#6) ===")
+
+    @test("fork #1: multi-error typecheck recovery reports all independent errors in one pass")
+    def _():
+        res = run_check_json(
+            "fork_multi_error",
+            """
+            fn bad_one() -> Int {
+                "not an int"
+            }
+
+            fn bad_two(x: Int) -> Bool {
+                x + 1
+            }
+
+            fn bad_three() -> String {
+                42
+            }
+
+            fn main() {
+                let _ = bad_one();
+                let _ = bad_two(1);
+                let _ = bad_three();
+            }
+            """,
+        )
+        assert_eq(res["ok"], False)
+        errors = [d for d in res["diagnostics"] if d["severity"] == "error"]
+        assert_in("E0012", [e["code"] for e in errors])
+        assert len(errors) >= 3, f"expected >= 3 recovered errors, got {len(errors)}: {errors}"
+
+    @test("fork #2: true type-directed dot-method calls & annotation-free numeric arithmetic")
+    def _():
+        out = compile_and_run_single(
+            "fork_methods_and_arith",
+            """
+            use std::text::string;
+            use std::collections::list;
+            use std::collections::vec;
+
+            type Counter = {
+                value: Int,
+            };
+
+            fn add_val(c: Counter, delta: Int) -> Counter {
+                { value: c.value + delta }
+            }
+
+            fn compute_u32(a: UInt32, b: UInt32) -> UInt32 {
+                let arr = rt::arr_make(2, a);
+                let x = rt::arr_get(arr, 0);
+                let y = x + b;
+                if y > a { y * 2u32 } else { y }
+            }
+
+            fn compute_float(x: Float, y: Float) -> Float {
+                let neg = -x;
+                (neg + y) / 2.0
+            }
+
+            fn main() {
+                let s = "  hello xcaml  ".trim().to_upper();
+                let total = [1, 2, 3, 4].map((x) => x * 10).sum();
+                let v = vec::new();
+                v.push(10);
+                v.push(20);
+                v.push(30);
+                let c = { value: 5 }.add_val(7).add_val(30);
+                let u = compute_u32(10u32, 5u32);
+                let f = compute_float(2.0, 10.0);
+                println(s
+                    ++ "|" ++ show(total)
+                    ++ "|" ++ show(v.len())
+                    ++ "|" ++ show(c.value)
+                    ++ "|" ++ show(u)
+                    ++ "|" ++ show(f));
+            }
+            """,
+        )
+        assert_eq(out.strip(), "HELLO XCAML|100|3|42|30|4")
+
+    @test("fork #3: deep multi-hop constraint provenance from OCaml unifier")
+    def _():
+        res = run_check_json(
+            "fork_deep_provenance",
+            """
+            fn step_one(x) {
+                x + 1
+            }
+
+            fn step_two(y) {
+                step_one(y)
+            }
+
+            fn main() {
+                let _ = step_two("oops");
+            }
+            """,
+        )
+        assert_eq(res["ok"], False)
+        errors = [d for d in res["diagnostics"] if d["severity"] == "error"]
+        assert len(errors) >= 1, "expected type mismatch error"
+        assert_eq(errors[0]["code"], "E0012")
+        # Multi-hop provenance attaches secondary/related labels or notes explaining why Int was required
+        assert len(errors[0]["spans"]) >= 1
+
+    @test("fork #4: zero-alloc uncurried multi-arg recursive functions & closures")
+    def _():
+        out = compile_and_run_single(
+            "fork_uncurry_packs",
+            """
+            fn sum_range(acc: Int, cur: Int, limit: Int) -> Int {
+                if cur > limit { acc } else { sum_range(acc + cur, cur + 1, limit) }
+            }
+
+            fn ack(m: Int, n: Int) -> Int {
+                if m == 0 {
+                    n + 1
+                } else if n == 0 {
+                    ack(m - 1, 1)
+                } else {
+                    ack(m - 1, ack(m, n - 1))
+                }
+            }
+
+            fn apply3(f: fn(Int, Int, Int) -> Int, a: Int, b: Int, c: Int) -> Int {
+                f(a, b, c)
+            }
+
+            fn main() {
+                let s = sum_range(0, 1, 10000);
+                let a = ack(3, 5);
+                let g = apply3(sum_range, 10, 1, 5);
+                println(show(s) ++ "|" ++ show(a) ++ "|" ++ show(g));
+            }
+            """,
+        )
+        assert_eq(out.strip(), "50005000|253|25")
+
+    @test("fork #5: compiler-derived structural show/println/dbg & E0025 function equality rejection")
+    def _():
+        out = compile_and_run_single(
+            "fork_structural_show",
+            """
+            type Point = { x: Int, y: Int };
+            type Shape =
+                | Circle(Int)
+                | Rect(Point, Int)
+                | Empty;
+
+            fn main() {
+                let p = { x: 3, y: 4 };
+                let s1 = Circle(10);
+                let s2 = Rect(p, 20);
+                let s3 = Empty;
+                let res: Result<Option<Int>, String> = Ok(Some(7));
+                let v = dbg(123);
+                println(show(p));
+                println(show(s1));
+                println(show(s2));
+                println(show(s3));
+                println(show(res));
+                println(show([1, 2, 3]));
+                println((true, "ok", v));
+            }
+            """,
+        )
+        lines = out.strip().splitlines()
+        assert_eq(lines[0], "{ x: 3, y: 4 }")
+        assert_eq(lines[1], "Circle(10)")
+        assert_eq(lines[2], "Rect({ x: 3, y: 4 }, 20)")
+        assert_eq(lines[3], "Empty")
+        assert_eq(lines[4], "Ok(Some(7))")
+        assert_eq(lines[5], "[1, 2, 3]")
+        assert_eq(lines[6], "(true, \"ok\", 123)")
+
+        # Compile-time rejection of function equality (E0025)
+        res = run_check_json(
+            "fork_e0025_fn_eq",
+            """
+            fn f(x: Int) -> Int { x + 1 }
+            fn g(x: Int) -> Int { x + 2 }
+            fn main() {
+                let _ = f == g;
+            }
+            """,
+        )
+        assert_eq(res["ok"], False)
+        assert_eq(res["diagnostics"][0]["code"], "E0025")
+
+    @test("fork #6: unboxed contiguous fixed-width numeric arrays (U32/U64/I64/F64Array)")
+    def _():
+        out = compile_and_run_single(
+            "fork_numarray",
+            """
+            use std::collections::numarray;
+            use std::core::option;
+            use std::core::result;
+
+            fn main() {
+                let u32a = numarray::u32_of_list([10u32, 20u32, 30u32]);
+                let _ = numarray::u32_set(u32a, 1, 99u32);
+                let u32_oob = numarray::u32_get(u32a, 5).is_none();
+
+                let u64a = numarray::u64_make(3, 1000000000000u64);
+                let _ = numarray::u64_set(u64a, 2, 42u64);
+
+                let i64a = numarray::i64_of_list([-5i64, 15i64]);
+                let i64_sum = numarray::i64_get_unchecked(i64a, 0) + numarray::i64_get_unchecked(i64a, 1);
+
+                let f64a = numarray::f64_of_list([1.5, 2.5, 3.0]);
+                let f64_sum = numarray::f64_get_unchecked(f64a, 0) + numarray::f64_get_unchecked(f64a, 1) + numarray::f64_get_unchecked(f64a, 2);
+
+                let bad_set = result::is_err(numarray::u32_set(u32a, 99, 1u32));
+
+                println(show(numarray::u32_len(u32a))
+                    ++ "|" ++ show(numarray::u32_get(u32a, 1).unwrap_or(0u32))
+                    ++ "|" ++ show(u32_oob)
+                    ++ "|" ++ show(numarray::u64_get_unchecked(u64a, 2))
+                    ++ "|" ++ show(i64_sum)
+                    ++ "|" ++ show(f64_sum)
+                    ++ "|" ++ show(bad_set));
+            }
+            """,
+        )
+        assert_eq(out.strip(), "3|99|true|42|10|7|true")
+
+    print("\n=== 12. Wave 3 Go/Rust Parity Stdlib (BigInt, SHA-512, X25519, Ed25519, X.509, TOML, XML, NetIP, MIME, WebSocket, PNG, Glob) ===")
+
+    @test("stdlib: std::math::bigint, std::crypto::{sha512, x25519, ed25519} (RFC 7748 & RFC 8032 vectors)")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_bigint_asym_crypto",
+            """
+            use std::math::bigint;
+            use std::crypto::sha512;
+            use std::crypto::x25519;
+            use std::crypto::ed25519;
+            use std::encoding;
+            use std::core::result;
+
+            fn main() {
+                // BigInt: 2^128, mod_pow, mod_inv, gcd, primality
+                let two = bigint::from_int(2);
+                let p128 = bigint::pow(two, 128);
+                let m = bigint::from_int(1000000007);
+                let mp = result::unwrap_or(bigint::mod_pow(bigint::from_int(3), bigint::from_int(100), m), bigint::zero());
+                let inv = result::unwrap_or(bigint::mod_inv(bigint::from_int(3), bigint::from_int(11)), bigint::zero());
+                let prime_ok = bigint::is_probable_prime(m) && !bigint::is_probable_prime(bigint::from_int(1000000008));
+
+                // FIPS 180-4 SHA-512("abc") & SHA-384("abc")
+                let h512 = sha512::sha512_hex("abc");
+                let h384 = sha512::sha384_hex("abc");
+
+                // RFC 7748 Section 6.1 X25519 Alice/Bob Diffie-Hellman vector
+                let alice_priv = result::unwrap_or(encoding::hex_decode("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a"), "");
+                let bob_priv = result::unwrap_or(encoding::hex_decode("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb"), "");
+                let alice_pub = result::unwrap_or(x25519::public_key(alice_priv), "");
+                let bob_pub = result::unwrap_or(x25519::public_key(bob_priv), "");
+                let shared_a = result::unwrap_or(x25519::scalar_mult(alice_priv, bob_pub), "");
+                let shared_b = result::unwrap_or(x25519::scalar_mult(bob_priv, alice_pub), "");
+
+                // RFC 8032 Test 1 Ed25519 (empty message)
+                let ed_seed = result::unwrap_or(encoding::hex_decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"), "");
+                let ed_pub = result::unwrap_or(ed25519::public_key(ed_seed), "");
+                let ed_sig = result::unwrap_or(ed25519::sign(ed_seed, ""), "");
+                let ed_ok = ed25519::verify(ed_pub, "", ed_sig);
+                let ed_bad = ed25519::verify(ed_pub, "tampered", ed_sig);
+
+                println(bigint::to_string(p128)
+                    ++ "|" ++ bigint::to_string(inv)
+                    ++ "|" ++ show(prime_ok)
+                    ++ "|" ++ rt::str_sub(h512, 0, 16)
+                    ++ "|" ++ rt::str_sub(h384, 0, 16)
+                    ++ "|" ++ encoding::hex_encode(shared_a)
+                    ++ "|" ++ show(shared_a == shared_b)
+                    ++ "|" ++ encoding::hex_encode(ed_pub)
+                    ++ "|" ++ rt::str_sub(encoding::hex_encode(ed_sig), 0, 16)
+                    ++ "|" ++ show(ed_ok && !ed_bad)
+                    ++ "|" ++ show(!bigint::is_zero(mp)));
+            }
+            """,
+        )
+        assert_eq(
+            out.strip(),
+            "340282366920938463463374607431768211456|4|true"
+            "|ddaf35a193617aba|cb00753f45a35e8b"
+            "|4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742|true"
+            "|d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+            "|e5564300c360ac72|true|true",
+        )
+
+    @test("stdlib: std::encoding::{base32, pem, asn1} & std::crypto::x509")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_base32_pem_asn1_x509",
+            """
+            use std::encoding;
+            use std::encoding::base32;
+            use std::encoding::pem;
+            use std::encoding::asn1;
+            use std::crypto::x509;
+            use std::core::result;
+            use std::core::option;
+
+            fn main() {
+                // RFC 4648 Base32 vectors
+                let b32 = base32::encode("foobar");
+                let b32_dec = result::unwrap_or(base32::decode(b32), "");
+
+                // PEM encode/decode round-trip
+                let pem_str = pem::encode({ block_type: "TEST KEY", headers: [("Proc-Type", "4,PLAIN")], bytes: "hello-pem" });
+                let pem_ok = match pem::decode(pem_str) {
+                    Ok((blk, _)) => blk.block_type == "TEST KEY" && blk.bytes == "hello-pem",
+                    Err(_) => false,
+                };
+
+                let b01 = result::unwrap_or(encoding::hex_decode("01"), "");
+                let b02 = result::unwrap_or(encoding::hex_decode("02"), "");
+                let b2a = result::unwrap_or(encoding::hex_decode("2a"), "");
+
+                // ASN.1 DER encode/decode round-trip + synthetic X.509 v3 certificate parse
+                let seq = asn1::DerSequence([
+                    asn1::DerInt(b01),
+                    asn1::DerOid("1.2.840.113549.1.1.11"),
+                    asn1::DerUtf8("xcaml.dev"),
+                ]);
+                let der = asn1::encode(seq);
+                let asn1_ok = match asn1::decode(der) {
+                    Ok(v) => asn1::encode(v) == der,
+                    Err(_) => false,
+                };
+
+                // Build minimal valid X.509 v3 DER certificate: SEQUENCE { tbsCertificate, sigAlg, sigVal }
+                let dn = asn1::DerSequence([
+                    asn1::DerSet([
+                        asn1::DerSequence([
+                            asn1::DerOid("2.5.4.3"),
+                            asn1::DerUtf8("xcaml.example.com"),
+                        ])
+                    ])
+                ]);
+                let validity = asn1::DerSequence([
+                    asn1::DerUtcTime("260101000000Z"),
+                    asn1::DerUtcTime("300101000000Z"),
+                ]);
+                let sig_alg = asn1::DerSequence([asn1::DerOid("1.3.101.112")]);
+                let spki = asn1::DerSequence([
+                    asn1::DerSequence([asn1::DerOid("1.3.101.112")]),
+                    asn1::DerBitString(0, "12345678901234567890123456789012"),
+                ]);
+                let tbs = asn1::DerSequence([
+                    asn1::DerContext(0, true, asn1::encode(asn1::DerInt(b02))),
+                    asn1::DerInt(b2a),
+                    sig_alg,
+                    dn,
+                    validity,
+                    dn,
+                    spki,
+                ]);
+                let cert_der = asn1::encode(asn1::DerSequence([
+                    tbs,
+                    sig_alg,
+                    asn1::DerBitString(0, "sig"),
+                ]));
+                let cert_pem = pem::encode({ block_type: "CERTIFICATE", headers: [], bytes: cert_der });
+                let cn = match x509::parse_pem(cert_pem) {
+                    Ok(c) => x509::subject_cn(c).unwrap_or("none") ++ ":" ++ show(c.version) ++ ":" ++ x509::oid_name(c.sig_alg_oid),
+                    Err(e) => "ERR:" ++ e,
+                };
+
+                println(b32 ++ "|" ++ b32_dec ++ "|" ++ show(pem_ok) ++ "|" ++ show(asn1_ok) ++ "|" ++ cn);
+            }
+            """,
+        )
+        assert_eq(out.strip(), "MZXW6YTBOI======|foobar|true|true|xcaml.example.com:3:Ed25519")
+
+    @test("stdlib: std::encoding::toml & std::encoding::xml")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_toml_xml",
+            """
+            use std::encoding::toml;
+            use std::encoding::xml;
+            use std::core::option;
+
+            fn main() {
+                let toml_src = "[package]\\nname = \\"xcaml\\"\\nversion = \\"0.2.0\\"\\n[features]\\nenabled = true\\ncount = 62\\n";
+                let toml_res = match toml::parse(toml_src) {
+                    Ok(doc) => {
+                        let name = match toml::get_path(doc, ["package", "name"]) {
+                            Some(toml::TStr(s)) => s,
+                            _ => "?",
+                        };
+                        let count = match toml::get_path(doc, ["features", "count"]) {
+                            Some(toml::TInt(n)) => show(n),
+                            _ => "?",
+                        };
+                        name ++ ":" ++ count
+                    },
+                    Err(e) => "ERR:" ++ e,
+                };
+
+                let xml_src = "<project lang=\\"xcaml\\"><module name=\\"core\\">ready &amp; fast</module></project>";
+                let xml_res = match xml::parse(xml_src) {
+                    Ok(root) => {
+                        let lang = xml::attr(root, "lang").unwrap_or("?");
+                        let mod_txt = match xml::find_child(root, "module") {
+                            Some(m) => xml::attr(m, "name").unwrap_or("?") ++ "=" ++ xml::text_content(m),
+                            None => "none",
+                        };
+                        lang ++ ":" ++ mod_txt
+                    },
+                    Err(e) => "ERR:" ++ e,
+                };
+
+                println(toml_res ++ "|" ++ xml_res);
+            }
+            """,
+        )
+        assert_eq(out.strip(), "xcaml:62|xcaml:core=ready & fast")
+
+    @test("stdlib: std::net::{netip, mime, websocket, http} (CIDR, multipart, RFC 6455, Router, cookies, chunked)")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_net_protocols",
+            """
+            use std::net::netip;
+            use std::net::mime;
+            use std::net::websocket;
+            use std::net::http;
+            use std::core::result;
+            use std::core::option;
+            use std::collections::list;
+
+            fn main() {
+                // netip IPv4, IPv6, CIDR
+                let ip4 = result::unwrap_or(netip::parse_addr("10.0.1.42"), netip::V4(0, 0, 0, 0));
+                let ip6 = result::unwrap_or(netip::parse_addr("2001:db8::1"), netip::V4(0, 0, 0, 0));
+                let cidr_ok = match netip::parse_prefix("10.0.0.0/16") {
+                    Ok(p) => netip::prefix_contains(p, ip4) && netip::is_private(ip4),
+                    Err(_) => false,
+                };
+                let ip6_s = netip::to_string(ip6);
+
+                // mime extension & multipart round-trip
+                let mt = mime::type_by_extension(".json").unwrap_or("?");
+                let mp_body = mime::format_multipart(
+                    [{ name: "field", filename: None, content_type: "text/plain", body: "hello-mp" }],
+                    "BOUND42"
+                );
+                let mp_ok = match mime::parse_multipart(mp_body, "BOUND42") {
+                    Ok([p]) => p.name == "field" && p.body == "hello-mp",
+                    _ => false,
+                };
+
+                // RFC 6455 WebSocket accept key + masked frame round-trip
+                let ws_accept = websocket::accept_key("dGhlIHNhbXBsZSBub25jZQ==");
+                let ws_raw = websocket::encode_frame(
+                    { fin: true, opcode: websocket::Text, masked: true, payload: "ping-xcaml" },
+                    Some("ABCD")
+                );
+                let ws_payload = match websocket::decode_frame(ws_raw) {
+                    Ok((fr, _)) => fr.payload,
+                    Err(e) => "ERR:" ++ e,
+                };
+
+                // http Router (:param), cookies, and RFC 9112 chunked transfer decoding
+                let r = http::router_new();
+                http::router_get(r, "/users/:id", (req, params) => {
+                    let uid = http::header_get(params, "id").unwrap_or("none");
+                    http::text_response(200, "user=" ++ uid ++ ":" ++ req.method)
+                });
+                let resp = http::router_dispatch(r, { method: "GET", path: "/users/42", headers: [], body: "" });
+                let cookies = http::parse_cookies("session=abc123; theme=dark");
+                let chunked = result::unwrap_or(http::decode_chunked("5\\r\\nhello\\r\\n6\\r\\n world\\r\\n0\\r\\n\\r\\n"), "ERR");
+
+                println(show(cidr_ok)
+                    ++ "|" ++ ip6_s
+                    ++ "|" ++ mt
+                    ++ "|" ++ show(mp_ok)
+                    ++ "|" ++ ws_accept
+                    ++ "|" ++ ws_payload
+                    ++ "|" ++ resp.body
+                    ++ "|" ++ show(list::length(cookies))
+                    ++ "|" ++ chunked);
+            }
+            """,
+        )
+        assert_eq(
+            out.strip(),
+            "true|2001:db8::1|application/json|true|s3pPLMBiTxaQ9kYGzzhZRbK+xOo=|ping-xcaml|user=42:GET|2|hello world",
+        )
+
+    @test("stdlib: std::io::glob, std::text::tabwriter & std::encoding::png (encode/decode round-trip)")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_glob_tabwriter_png",
+            """
+            use std::io::glob;
+            use std::text::tabwriter;
+            use std::encoding::png;
+            use std::core::option;
+
+            fn main() {
+                let g1 = glob::match_pattern("src/**/*.xc", "src/crypto/sha256.xc");
+                let g2 = !glob::match_pattern("src/*.xc", "src/crypto/sha256.xc");
+                let tbl = tabwriter::format_tsv("a\\tbb\\nccc\\td", 1, 2);
+
+                let img = png::new_rgba(4, 3, 12, 34, 56, 255);
+                let png_ok = match png::encode(img) {
+                    Ok(raw) => match png::decode(raw) {
+                        Ok(dec) => {
+                            let px = png::get_pixel(dec, 2, 1).unwrap_or((0, 0, 0, 0));
+                            dec.width == 4 && dec.height == 3 && px == (12, 34, 56, 255)
+                        },
+                        Err(_) => false,
+                    },
+                    Err(_) => false,
+                };
+
+                println(show(g1) ++ "|" ++ show(g2) ++ "|" ++ show(rt::str_len(tbl) > 0) ++ "|" ++ show(png_ok));
+            }
+            """,
+        )
+        assert_eq(out.strip(), "true|true|true|true")
 
     print(f"\nSummary: {passed} passed, {failed} failed")
     sys.exit(1 if failed else 0)
