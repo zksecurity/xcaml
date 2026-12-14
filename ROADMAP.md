@@ -61,13 +61,13 @@ This roadmap tracks progress against the bootstrap milestones defined for XCaml.
 - [x] `xcaml lint [--deny-warnings] [--json]` & `xcaml fix [--dry-run] [--json]` (Clippy-style lints `L0001`–`L0008` + machine-applicable fixes)
 - [x] `xcaml explain <code>` (supports `E*`, `W*`, and `L*` codes)
 - [x] AI-agent semantic commands: `xcaml type-of <file>:<line>:<col>`, `xcaml symbols <file>`
-- [x] Landing website (`website/index.html`) + GitHub Pages & Release packaging workflows
+- [x] Landing website (`website/index.html`) + **The XCaml Book** (`book/` + `website/book/index.html`) + GitHub Pages & Release packaging workflows
 - [ ] `xcaml doc`, `xcaml bench`, `xcaml repl`
 
-## Milestone 5 — Ecosystem (Planned)
+## Milestone 5 — Ecosystem (In Progress)
 
+- [x] Batteries-included `std::*` standard library written in XCaml itself (`xcaml/stdlib/*.xc`, 18 modules: `option`, `result`, `list`, `string`, `math`, `convert`, `path`, `encoding`, `json`, `collections`, `io`, `fs`, `env`, `time`, `process`, `net`, `sync`, `testing`; RFC 0005)
 - [ ] Dependency resolution & `xcaml.lock` (reusing opam/0install solver infrastructure)
 - [ ] OCaml library FFI/interoperability bridge
-- [ ] Modernized `std::*` library namespaces (`std::collections`, `std::io`, `std::fs`, `std::net`, `std::sync`, ...)
 - [ ] Language Server (`xcaml lsp`) with hover, completion, go-to-definition, references, inlay hints
 - [ ] AI coding agent benchmark suite comparing XCaml vs OCaml

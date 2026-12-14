@@ -8,9 +8,11 @@ This document is the persistent reference for coding agents and engineers workin
 /home/dev/xcaml/
 ├── (upstream OCaml 5.5.2 compiler tree: parsing/, typing/, lambda/, middle_end/, asmcomp/, driver/, runtime/, stdlib/, testsuite/, ...)
 ├── xcaml/
-│   ├── Makefile                # Builds xcaml_prelude, xcamlc, xcaml, and runs XCaml tests
+│   ├── Makefile                # Builds xcaml_prelude, stdlib/*.xc -> xcaml_std.cmxa, xcamlc, xcaml, xcamlup, tests
 │   ├── runtime/
-│   │   └── xcaml_prelude.ml    # Core XCaml types (__xc_0..__xc_12, Result, Option, prelude fns)
+│   │   └── xcaml_prelude.ml    # Tier-1 minimal runtime (__xc_0..__xc_12, Result, Option, Xc_rt OS primitives)
+│   ├── stdlib/
+│   │   └── *.xc                # Tier-2 batteries-included stdlib written in XCaml (18 std::* modules)
 │   ├── src/
 │   │   ├── xcaml_ast.ml        # XCaml surface AST with exact Location.t spans
 │   │   ├── xcaml_lexer.ml      # Hand-written UTF-8/ASCII lexer with precise spans & recovery
@@ -18,13 +20,18 @@ This document is the persistent reference for coding agents and engineers workin
 │   │   ├── xcaml_provenance.ml # Constraint provenance & definition-span index for diagnostics
 │   │   ├── xcaml_diag.ml       # Structured diagnostics (codes, MultiSpan, notes, fixes, JSON, TTY)
 │   │   ├── xcaml_type_print.ml # Pretty-prints OCaml Types.type_expr in XCaml syntax
-│   │   ├── xcaml_lower.ml      # Lowers Xcaml_ast -> OCaml 5.5.2 Parsetree + auto-rec SCCs
+│   │   ├── xcaml_lower.ml      # Lowers Xcaml_ast -> OCaml 5.5.2 Parsetree + Tarjan SCC auto-rec
 │   │   ├── xcaml_module.ml     # Directory-based module discovery, xcaml.toml, dep graph, pub visibility
 │   │   ├── xcaml_compiler.ml   # In-process driver calling OCaml Typemod + Optcompile + Asmlink
 │   │   ├── xcaml_query.ml      # Semantic queries over Typedtree (type-of, symbols)
-│   │   ├── xcaml_fmt.ml        # Canonical source formatter for .xc files
-│   │   └── xcaml_cli.ml        # Unified `xcaml` CLI (new, build, run, check, test, fmt, explain, ...)
-│   └── tests/                  # Parser, typecheck, diagnostic snapshot, e2e native, and CLI tests
+│   │   ├── xcaml_fmt.ml        # Canonical comment-preserving source formatter for .xc files
+│   │   ├── xcaml_lint.ml       # Clippy-style lints (L0001-L0008) & auto-fix engine
+│   │   ├── xcaml_cli.ml        # Unified `xcaml` CLI (new, build, run, check, test, fmt, lint, fix, explain, ...)
+│   │   └── xcamlup_main.ml     # Rustup-style toolchain manager (`xcamlup`)
+│   └── tests/                  # Parser, typecheck, diagnostic snapshot, stdlib, e2e native, and CLI tests
+├── book/                       # The XCaml Programming Language Book (mdBook-compatible Markdown chapters)
+├── website/                    # Landing page (index.html) & generated web book reader (book/index.html)
+├── scripts/                    # Installer (install.sh) & web book generator (build_book_html.py)
 ├── docs/                       # Architecture, design, language spec, diagnostics, upstream, RFCs
 ├── examples/                   # End-to-end runnable XCaml example projects
 ├── README.md

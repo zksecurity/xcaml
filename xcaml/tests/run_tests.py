@@ -711,6 +711,193 @@ fn main() {
         assert_eq(r4.returncode, 0, r4.stderr)
         assert_in("xcaml-toolchain.toml", r4.stdout)
 
+    print("\n=== 7. Batteries-Included Standard Library (Written in XCaml) ===")
+
+    @test("stdlib: std::json parse, query, stringify, and invalid-input Err")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_json",
+            """
+            use std::json;
+            use std::option;
+
+            fn main() {
+                let raw = "{\\"lang\\":\\"XCaml\\",\\"version\\":1,\\"ok\\":true,\\"tags\\":[\\"ml\\",\\"native\\"]}";
+                match json::parse(raw) {
+                    Ok(doc) => {
+                        let lang = option::unwrap_or(option::and_then(json::get(doc, "lang"), json::as_string), "?");
+                        let ok = option::unwrap_or(option::and_then(json::get(doc, "ok"), json::as_bool), false);
+                        let bad = match json::parse("{broken") {
+                            Ok(_) => "unexpected",
+                            Err(_) => "err-ok",
+                        };
+                        println(lang ++ "|" ++ (if ok { "true" } else { "false" }) ++ "|" ++ bad ++ "|" ++ json::stringify(doc));
+                    },
+                    Err(e) => println("ERR:" ++ e),
+                }
+            }
+            """,
+        )
+        assert_in("XCaml|true|err-ok|", out)
+        assert_in('"lang":"XCaml"', out)
+        assert_in('"tags":["ml","native"]', out)
+
+    @test("stdlib: std::encoding hex & base64 round-trips + invalid input handling")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_encoding",
+            """
+            use std::encoding;
+            use std::result;
+
+            fn main() {
+                let msg = "Hello, XCaml 5.5!";
+                let hx = encoding::hex_encode(msg);
+                let hx_back = result::unwrap_or(encoding::hex_decode(hx), "BAD");
+                let b64 = encoding::base64_encode(msg);
+                let b64_back = result::unwrap_or(encoding::base64_decode(b64), "BAD");
+                let bad_hx = match encoding::hex_decode("xyz") {
+                    Ok(_) => "oops",
+                    Err(_) => "err",
+                };
+                println(hx ++ "|" ++ hx_back ++ "|" ++ b64 ++ "|" ++ b64_back ++ "|" ++ bad_hx);
+            }
+            """,
+        )
+        assert_eq(
+            out.strip(),
+            "48656c6c6f2c205843616d6c20352e3521|Hello, XCaml 5.5!|SGVsbG8sIFhDYW1sIDUuNSE=|Hello, XCaml 5.5!|err",
+        )
+
+    @test("stdlib: std::path, std::string, std::list, and std::math batteries")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_data_utils",
+            """
+            use std::path;
+            use std::string;
+            use std::list;
+            use std::math;
+            use std::option;
+
+            fn main() {
+                let p = path::normalize(path::join("/home/dev/xcaml", "../xcaml/src/./main.xc"));
+                let base = path::basename(p);
+                let ext = option::unwrap_or(path::extension(p), "");
+                let replaced = string::replace("foo-bar-foo", "foo", "xc");
+                let padded = string::pad_left("42", 5, '0');
+                let sorted = list::dedup(list::sort([3, 1, 2, 1, 3], (a, b) => a - b));
+                let taken = list::take(list::drop(list::range(0, 10), 2), 3);
+                let flat = list::flat_map([1, 2], (n) => [n, n * 10]);
+                let g = math::gcd(48, 18);
+                let l = math::lcm(12, 18);
+                println(p ++ "|" ++ base ++ "|" ++ ext ++ "|" ++ replaced ++ "|" ++ padded
+                    ++ "|" ++ int_to_string(list::sum(sorted))
+                    ++ "|" ++ int_to_string(list::sum(taken))
+                    ++ "|" ++ int_to_string(list::sum(flat))
+                    ++ "|" ++ int_to_string(g) ++ "|" ++ int_to_string(l));
+            }
+            """,
+        )
+        assert_eq(out.strip(), "/home/dev/xcaml/src/main.xc|main.xc|xc|xc-bar-xc|00042|6|9|33|6|36")
+
+    @test("stdlib: std::fs, std::env, std::time, and std::process capture")
+    def _():
+        work = TMP_ROOT / "stdlib_sys"
+        work.mkdir(parents=True, exist_ok=True)
+        out = compile_and_run_single(
+            "stdlib_sys_test",
+            f"""
+            use std::fs;
+            use std::env;
+            use std::time;
+            use std::process;
+            use std::string;
+            use std::result;
+
+            fn main() {{
+                let dir = "{work.as_posix()}";
+                let f1 = dir ++ "/hello.txt";
+                let f2 = dir ++ "/copy.txt";
+                let _ = fs::write_string(f1, "line1\\n");
+                let _ = fs::append_string(f1, "line2");
+                let _ = fs::copy_file(f1, f2);
+                let content = result::unwrap_or(fs::read_to_string(f2), "");
+                let existed = fs::exists(f2);
+                let _ = fs::remove_file(f2);
+                let removed = !fs::exists(f2);
+
+                let t0 = time::monotonic_ms();
+                time::sleep_ms(10);
+                let dt = time::elapsed_ms(t0);
+                let secs = time::now_unix_secs();
+
+                let os = env::os_name();
+                let fallback = env::get_or("XCAML_NONEXISTENT_ENV_KEY_XYZ", "default_ok");
+
+                let cap = match process::capture("echo xcaml-proc-ok") {{
+                    Ok(o) => string::trim(o.stdout) ++ ":" ++ int_to_string(o.exit_code),
+                    Err(e) => "ERR:" ++ e,
+                }};
+
+                println(string::replace(content, "\\n", ",")
+                    ++ "|" ++ (if existed && removed {{ "fs-ok" }} else {{ "fs-bad" }})
+                    ++ "|" ++ (if dt >= 5 && secs > 1700000000 {{ "time-ok" }} else {{ "time-bad" }})
+                    ++ "|" ++ (if string::length(os) > 0 {{ "os-ok" }} else {{ "os-bad" }})
+                    ++ "|" ++ fallback
+                    ++ "|" ++ cap);
+            }}
+            """,
+        )
+        assert_eq(out.strip(), "line1,line2|fs-ok|time-ok|os-ok|default_ok|xcaml-proc-ok:0")
+
+    @test("stdlib: std::net TCP server + client round-trip with std::sync::spawn")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_net_tcp",
+            """
+            use std::net;
+            use std::sync;
+            use std::result;
+
+            fn main() {
+                match net::tcp_listen("127.0.0.1", 0) {
+                    Ok(bound) => {
+                        let listener = bound.listener;
+                        let port = bound.port;
+                        let server = sync::spawn(() => {
+                            match net::tcp_accept(listener) {
+                                Ok(conn) => {
+                                    let req = result::unwrap_or(net::tcp_read(conn, 1024), "");
+                                    let _ = net::tcp_write(conn, "ECHO:" ++ req);
+                                    net::tcp_close(conn);
+                                    net::tcp_close_listener(listener);
+                                    "srv-ok"
+                                },
+                                Err(e) => "srv-err:" ++ e,
+                            }
+                        });
+                        match net::tcp_connect("127.0.0.1", port) {
+                            Ok(client) => {
+                                let _ = net::tcp_write(client, "ping-xcaml");
+                                let resp = result::unwrap_or(net::tcp_read_all(client), "");
+                                net::tcp_close(client);
+                                let srv_status = sync::join(server);
+                                println(srv_status ++ "|" ++ resp);
+                            },
+                            Err(e) => {
+                                let _ = sync::join(server);
+                                println("cli-err:" ++ e);
+                            },
+                        }
+                    },
+                    Err(e) => println("listen-err:" ++ e),
+                }
+            }
+            """,
+        )
+        assert_eq(out.strip(), "srv-ok|ECHO:ping-xcaml")
+
     print(f"\nSummary: {passed} passed, {failed} failed")
     sys.exit(1 if failed else 0)
 

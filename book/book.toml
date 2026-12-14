@@ -1,0 +1,8 @@
+[book]
+title = "The XCaml Programming Language"
+authors = ["XCaml Contributors"]
+language = "en"
+src = "src"
+
+[output.html]
+git-repository-url = "https://github.com/zksecurity/xcaml"

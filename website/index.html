@@ -266,9 +266,10 @@
       </a>
       <nav class="nav-links">
         <a href="#tour">Language Tour</a>
+        <a href="#stdlib">Stdlib</a>
         <a href="#diagnostics">Diagnostics</a>
         <a href="#toolchain">Toolchain</a>
-        <a href="#compare">Compare</a>
+        <a href="book/index.html" style="color: var(--accent); font-weight: 600;">The Book</a>
         <a href="#onboard">Get Started</a>
       </nav>
       <a class="nav-cta" href="https://github.com/zksecurity/xcaml" target="_blank" rel="noopener">
@@ -303,8 +304,9 @@
           </div>
 
           <div class="hero-actions">
-            <a class="btn-primary" href="#onboard">Onboard a Project</a>
-            <a class="btn-secondary" href="https://github.com/zksecurity/xcaml/blob/main/docs/LANGUAGE_SPEC.md" target="_blank" rel="noopener">Read the Spec</a>
+            <a class="btn-primary" href="book/index.html">Read the XCaml Book →</a>
+            <a class="btn-secondary" href="#onboard">Onboard a Project</a>
+            <a class="btn-secondary" href="https://github.com/zksecurity/xcaml/blob/main/docs/LANGUAGE_SPEC.md" target="_blank" rel="noopener">Language Spec</a>
           </div>
         </div>
 
@@ -447,6 +449,71 @@
 └── tests/
     └── integration.xc      <span class="cm"># Integration tests (`xcaml test`)</span></pre>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BATTERIES-INCLUDED STDLIB -->
+    <section id="stdlib">
+      <div class="container">
+        <div class="sec-head">
+          <div class="sec-eyebrow">Batteries-Included Stdlib · Written in XCaml</div>
+          <h2>18 cohesive <code>std::*</code> modules — Go-style practicality, written in XCaml itself</h2>
+          <p class="sec-desc">Instead of bolting on a barebones runtime, XCaml's entire standard library lives in <code>xcaml/stdlib/*.xc</code> and compiles with <code>xcamlc</code> into native code — covering JSON, Hex/Base64, paths, filesystem, processes, TCP/HTTP, and multicore domains out of the box.</p>
+        </div>
+
+        <div class="cards-3" style="margin-bottom: 24px;">
+          <div class="card">
+            <span class="card-badge">std::json · std::encoding</span>
+            <h3>Data &amp; Wire Formats</h3>
+            <p>Pure-XCaml recursive-descent JSON parser &amp; serializer (<code>json::parse</code>, <code>json::stringify</code>) plus Hex and RFC 4648 Base64 codecs.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">std::fs · std::path · std::env</span>
+            <h3>Filesystem &amp; Paths</h3>
+            <p>Typed <code>Result</code>-based file I/O (<code>read_to_string</code>, <code>write_string</code>, <code>list_dir</code>, <code>copy_file</code>), POSIX path normalization, and env helpers.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">std::net · std::process · std::time</span>
+            <h3>Networking &amp; Systems</h3>
+            <p>TCP clients &amp; servers (<code>tcp_listen</code>, <code>tcp_accept</code>, <code>tcp_connect</code>), pure-XCaml <code>http_get</code>, subprocess stdout capture, and monotonic timers.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">std::list · std::collections</span>
+            <h3>Collections &amp; Sequences</h3>
+            <p>Rich functional list utilities (<code>map</code>, <code>filter</code>, <code>flat_map</code>, <code>zip</code>, <code>enumerate</code>, <code>sort</code>, <code>dedup</code>) alongside mutable <code>HashMap</code> and <code>StringBuilder</code>.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">std::string · std::math · std::convert</span>
+            <h3>Text, Numerics &amp; Conversions</h3>
+            <p><code>split</code>, <code>join</code>, <code>replace</code>, <code>pad_left</code>, <code>gcd</code>/<code>lcm</code>, and safe checked conversions across <code>Int</code>, <code>Int64</code>, <code>UInt64</code>, <code>UInt32</code>, and <code>Float</code>.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">std::sync · std::option · std::result · std::testing</span>
+            <h3>Multicore, Errors &amp; Testing</h3>
+            <p>True OCaml 5.5 OS-thread <code>Domain</code>s, lock-free <code>Atomic</code>s, <code>Mutex</code>es, combinators for <code>Option</code>/<code>Result</code>, and built-in assertions.</p>
+          </div>
+        </div>
+
+        <div class="code-card">
+          <div class="code-bar">
+            <span>Zero third-party packages required — JSON + Base64 + Path + Process in 15 lines</span>
+            <span>src/main.xc</span>
+          </div>
+          <pre><span class="kw">use</span> std::json;
+<span class="kw">use</span> std::encoding;
+<span class="kw">use</span> std::path;
+
+<span class="kw">fn</span> <span class="fn">main</span>() {
+    <span class="kw">match</span> json::<span class="fn">parse</span>(<span class="st">"{\"lang\":\"XCaml\",\"modules\":18}"</span>) {
+        <span class="ty">Ok</span>(doc) =&gt; {
+            <span class="kw">let</span> token = encoding::<span class="fn">base64_encode</span>(json::<span class="fn">stringify</span>(doc));
+            <span class="kw">let</span> out = path::<span class="fn">normalize</span>(path::<span class="fn">join</span>(<span class="st">"/var/data"</span>, <span class="st">"../cache/state.json"</span>));
+            <span class="fn">println</span>(out ++ <span class="st">" =&gt; "</span> ++ token);
+        },
+        <span class="ty">Err</span>(err) =&gt; <span class="fn">eprintln</span>(<span class="st">"JSON error: "</span> ++ err),
+    }
+}</pre>
         </div>
       </div>
     </section>
@@ -705,6 +772,7 @@ xcaml build --release</pre>
         <strong style="color:var(--text);">XCaml</strong> · Built on OCaml 5.5.2 · LGPL-2.1 with linking exception
       </div>
       <div class="footer-links">
+        <a href="book/index.html" style="color: var(--accent);">The Book</a>
         <a href="https://github.com/zksecurity/xcaml" target="_blank" rel="noopener">GitHub</a>
         <a href="https://github.com/zksecurity/xcaml/blob/main/docs/LANGUAGE_SPEC.md" target="_blank" rel="noopener">Spec</a>
         <a href="https://github.com/zksecurity/xcaml/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">Architecture</a>

@@ -47,7 +47,9 @@ type module_unit = {
 
 let known_std_modules =
   StringSet.of_list [
-    "string"; "list"; "option"; "result"; "math"; "io"; "fs"; "testing"; "collections"; "sync"; "convert"
+    "option"; "result"; "list"; "math"; "string"; "path"; "json"; "encoding";
+    "convert"; "io"; "fs"; "env"; "time"; "process"; "net";
+    "collections"; "sync"; "testing"
   ]
 
 (* ====================================================================== *)
@@ -429,10 +431,10 @@ let load_project_modules ~src_dir : (module_unit list, Xcaml_diag.t list) result
                   | Error d -> all_diags := d :: !all_diags
                   | Ok (`StdMod m) ->
                       let bind = match alias_opt with Some a -> a.txt | None -> m in
-                      imports := StringMap.add bind (Xcaml_lower.Imp_module ("Xcaml_prelude.Xc_std__" ^ m)) !imports
+                      imports := StringMap.add bind (Xcaml_lower.Imp_module ("Xc_std__" ^ m)) !imports
                   | Ok (`StdItem (m, item)) ->
                       let bind = match alias_opt with Some a -> a.txt | None -> item in
-                      imports := StringMap.add bind (Xcaml_lower.Imp_item ("Xcaml_prelude.Xc_std__" ^ m, item)) !imports
+                      imports := StringMap.add bind (Xcaml_lower.Imp_item ("Xc_std__" ^ m, item)) !imports
                   | Ok (`CrateMod target_mp) ->
                       let last = List.hd (List.rev target_mp) in
                       let bind = match alias_opt with Some a -> a.txt | None -> last in
@@ -463,7 +465,7 @@ let load_project_modules ~src_dir : (module_unit list, Xcaml_diag.t list) result
                   | Error d -> all_diags := d :: !all_diags
                   | Ok (`StdMod m) ->
                       List.iter (fun n ->
-                        imports := StringMap.add n.txt (Xcaml_lower.Imp_item ("Xcaml_prelude.Xc_std__" ^ m, n.txt)) !imports
+                        imports := StringMap.add n.txt (Xcaml_lower.Imp_item ("Xc_std__" ^ m, n.txt)) !imports
                       ) names
                   | Ok (`CrateMod target_mp) ->
                       deps := (target_mp, p.path_loc) :: !deps;
@@ -597,10 +599,10 @@ let resolve_standalone_imports
             | Error d -> diags := d :: !diags
             | Ok (`StdMod m) ->
                 let bind = match alias_opt with Some a -> a.txt | None -> m in
-                imports := StringMap.add bind (Xcaml_lower.Imp_module ("Xcaml_prelude.Xc_std__" ^ m)) !imports
+                imports := StringMap.add bind (Xcaml_lower.Imp_module ("Xc_std__" ^ m)) !imports
             | Ok (`StdItem (m, item)) ->
                 let bind = match alias_opt with Some a -> a.txt | None -> item in
-                imports := StringMap.add bind (Xcaml_lower.Imp_item ("Xcaml_prelude.Xc_std__" ^ m, item)) !imports
+                imports := StringMap.add bind (Xcaml_lower.Imp_item ("Xc_std__" ^ m, item)) !imports
             | Ok (`CrateMod target_mp) ->
                 let last = List.hd (List.rev target_mp) in
                 let bind = match alias_opt with Some a -> a.txt | None -> last in
@@ -628,7 +630,7 @@ let resolve_standalone_imports
             | Error d -> diags := d :: !diags
             | Ok (`StdMod m) ->
                 List.iter (fun n ->
-                  imports := StringMap.add n.txt (Xcaml_lower.Imp_item ("Xcaml_prelude.Xc_std__" ^ m, n.txt)) !imports
+                  imports := StringMap.add n.txt (Xcaml_lower.Imp_item ("Xc_std__" ^ m, n.txt)) !imports
                 ) names
             | Ok (`CrateMod target_mp) ->
                 let target_key = key_of_mod_path target_mp in

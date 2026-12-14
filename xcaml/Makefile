@@ -1,4 +1,4 @@
-# XCaml Compiler & Unified CLI Makefile
+# XCaml Compiler, Self-Hosted XCaml Standard Library & Unified CLI Makefile
 # Builds natively using this fork's OCaml 5.5.2 compiler and compiler-libs.
 
 ROOT := $(abspath ..)
@@ -31,20 +31,43 @@ CORE_MODULES := \
 
 CORE_CMXS := $(addprefix $(SRC_BUILD)/,$(addsuffix .cmx,$(CORE_MODULES)))
 
-.PHONY: all install clean test
+# Standard library modules written in XCaml (in dependency order)
+STD_MODULES := \
+	option \
+	result \
+	list \
+	math \
+	convert \
+	string \
+	path \
+	encoding \
+	json \
+	io \
+	fs \
+	env \
+	time \
+	process \
+	net \
+	collections \
+	sync \
+	testing
 
-all: $(RUNTIME_BUILD)/xcaml_prelude.cmx $(BIN_BUILD)/xcaml $(BIN_BUILD)/xcamlc $(BIN_BUILD)/xcamlup install
+STD_CMXS := $(addprefix $(RUNTIME_BUILD)/xc_std__,$(addsuffix .cmx,$(STD_MODULES)))
+
+.PHONY: all stdlib install clean test
+
+all: $(RUNTIME_BUILD)/xcaml_prelude.cmx $(BIN_BUILD)/xcaml $(BIN_BUILD)/xcamlc $(BIN_BUILD)/xcamlup $(RUNTIME_BUILD)/xcaml_std.cmxa install
 
 $(RUNTIME_BUILD) $(SRC_BUILD) $(BIN_BUILD):
 	mkdir -p $@
 
 $(RUNTIME_BUILD)/xcaml_prelude.cmx: runtime/xcaml_prelude.ml | $(RUNTIME_BUILD)
-	$(OCAMLOPT) -O2 -c -o $(RUNTIME_BUILD)/xcaml_prelude.cmx runtime/xcaml_prelude.ml
+	$(OCAMLOPT) -O2 -I $(UNIX_DIR) -c -o $(RUNTIME_BUILD)/xcaml_prelude.cmx runtime/xcaml_prelude.ml
 
 $(SRC_BUILD)/%.cmx: src/%.ml | $(SRC_BUILD)
 	$(OCAMLOPT) $(OCAMLFLAGS) -c -o $@ $<
 
-# Explicit module dependency order
+# Explicit compiler module dependency order
 $(SRC_BUILD)/xcaml_lexer.cmx: $(SRC_BUILD)/xcaml_ast.cmx
 $(SRC_BUILD)/xcaml_parser.cmx: $(SRC_BUILD)/xcaml_ast.cmx $(SRC_BUILD)/xcaml_lexer.cmx
 $(SRC_BUILD)/xcaml_provenance.cmx: $(SRC_BUILD)/xcaml_ast.cmx
@@ -69,12 +92,26 @@ $(BIN_BUILD)/xcamlc: $(CORE_CMXS) $(SRC_BUILD)/xcamlc_main.cmx | $(BIN_BUILD)
 $(BIN_BUILD)/xcamlup: $(SRC_BUILD)/xcamlup_main.cmx | $(BIN_BUILD)
 	$(OCAMLOPT) $(OCAMLFLAGS) -o $@ $(UNIX_DIR)/unix.cmxa $(SRC_BUILD)/xcamlup_main.cmx
 
-install: $(RUNTIME_BUILD)/xcaml_prelude.cmx $(BIN_BUILD)/xcaml $(BIN_BUILD)/xcamlc $(BIN_BUILD)/xcamlup
+# Compile all 18 XCaml stdlib modules using our own xcamlc and pack into xcaml_std.cmxa
+$(RUNTIME_BUILD)/xc_std__%.cmx: stdlib/%.xc $(BIN_BUILD)/xcamlc $(RUNTIME_BUILD)/xcaml_prelude.cmx
+	XCAML_STDLIB_DIR=$(STDLIB_DIR) XCAML_PRELUDE_DIR=$(RUNTIME_BUILD) \
+		$(BIN_BUILD)/xcamlc --stdlib-module $* --out-dir $(RUNTIME_BUILD) $<
+
+$(RUNTIME_BUILD)/xc_std__path.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx $(RUNTIME_BUILD)/xc_std__string.cmx
+$(RUNTIME_BUILD)/xc_std__encoding.cmx: $(RUNTIME_BUILD)/xc_std__string.cmx
+$(RUNTIME_BUILD)/xc_std__json.cmx: $(RUNTIME_BUILD)/xc_std__list.cmx $(RUNTIME_BUILD)/xc_std__string.cmx
+$(RUNTIME_BUILD)/xc_std__net.cmx: $(RUNTIME_BUILD)/xc_std__string.cmx
+
+$(RUNTIME_BUILD)/xcaml_std.cmxa: $(STD_CMXS)
+	$(OCAMLOPT) -a -o $@ $(STD_CMXS)
+
+install: $(RUNTIME_BUILD)/xcaml_prelude.cmx $(RUNTIME_BUILD)/xcaml_std.cmxa $(BIN_BUILD)/xcaml $(BIN_BUILD)/xcamlc $(BIN_BUILD)/xcamlup
 	mkdir -p $(INSTALL)/bin $(INSTALL)/lib/xcaml
 	cp $(BIN_BUILD)/xcaml $(INSTALL)/bin/xcaml
 	cp $(BIN_BUILD)/xcamlc $(INSTALL)/bin/xcamlc
 	cp $(BIN_BUILD)/xcamlup $(INSTALL)/bin/xcamlup
 	cp $(RUNTIME_BUILD)/xcaml_prelude.cmi $(RUNTIME_BUILD)/xcaml_prelude.cmx $(RUNTIME_BUILD)/xcaml_prelude.o $(INSTALL)/lib/xcaml/
+	cp $(RUNTIME_BUILD)/xc_std__*.cmi $(RUNTIME_BUILD)/xc_std__*.cmx $(RUNTIME_BUILD)/xcaml_std.cmxa $(RUNTIME_BUILD)/xcaml_std.a $(INSTALL)/lib/xcaml/
 
 test: all
 	python3 tests/run_tests.py

@@ -65,7 +65,8 @@ let resolve_runtime_dirs () =
 let init_ocaml_compiler_state (opts : compile_options) =
   Clflags.native_code := true;
   Clflags.no_std_include := false;
-  Clflags.include_dirs := [opts.build_dir; opts.prelude_dir];
+  let unix_dir = Filename.concat opts.stdlib_dir "unix" in
+  Clflags.include_dirs := [opts.build_dir; opts.prelude_dir; unix_dir];
   Clflags.color := Some Misc.Color.Never;
   if opts.release then begin
     Clflags.optimize_for_speed := true;
@@ -162,14 +163,38 @@ let link_native_executable ~(opts : compile_options) ~(cmx_files : string list) 
   : (unit, Xcaml_diag.t list) result =
   mkdir_p (Filename.dirname output_exe);
   init_ocaml_compiler_state opts;
+  let unix_cmxa = Filename.concat (Filename.concat opts.stdlib_dir "unix") "unix.cmxa" in
   let prelude_cmx = Filename.concat opts.prelude_dir "xcaml_prelude.cmx" in
-  let all_objs = prelude_cmx :: cmx_files in
+  let std_cmxa = Filename.concat opts.prelude_dir "xcaml_std.cmxa" in
+  let base_objs =
+    (if Sys.file_exists unix_cmxa then [unix_cmxa] else [])
+    @ [prelude_cmx]
+    @ (if Sys.file_exists std_cmxa then [std_cmxa] else [])
+  in
+  let all_objs = base_objs @ cmx_files in
   try
     Asmlink.link ~ppf_dump:Format.err_formatter all_objs output_exe;
     Ok ()
   with exn ->
     let diag = Xcaml_diag.of_ocaml_exn ~provenance:(Xcaml_provenance.create ()) exn in
     Error [diag]
+
+(** Compile a standard library `.xc` module into `xc_std__<mod>.{cmi,cmx,o}`
+    inside [opts.build_dir] (no linking, no main call). *)
+let compile_stdlib_module ~(opts : compile_options) ~(mod_name : string) ~(source_file : string)
+  : (unit_result, Xcaml_diag.t list) result =
+  let src = Xcaml_module.read_file source_file in
+  Xcaml_diag.register_source ~file:source_file src;
+  let prog, lex_errs, parse_errs = Xcaml_parser.parse_program ~file:source_file src in
+  let front_diags =
+    List.map Xcaml_diag.of_lex_error lex_errs @ List.map Xcaml_diag.of_parse_error parse_errs
+  in
+  if front_diags <> [] then Error front_diags
+  else
+    compile_unit ~opts ~check_only:false ~emit_main_call:false ~test_mode:false
+      ~extra_imports:Xcaml_lower.StringMap.empty
+      ~unit_name:("Xc_std__" ^ mod_name)
+      ~source_file ~source_text:src ~prog
 
 (** Compile a standalone single `.xc` file to a native binary (or check-only). *)
 let compile_single_file ~(opts : compile_options) ~(check_only : bool) ~(source_file : string) ~(output_exe : string option)

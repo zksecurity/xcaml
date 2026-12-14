@@ -113,7 +113,9 @@ let ocaml_module_name_of_crate_path (segs : string list) : string =
   | "crate" :: rest ->
       "Xc_crate__" ^ String.concat "__" rest
   | "std" :: rest ->
-      "Xcaml_prelude.Xc_std__" ^ String.concat "__" rest
+      "Xc_std__" ^ String.concat "__" rest
+  | "rt" :: _ ->
+      "Xcaml_prelude.Xc_rt"
   | rest ->
       "Xc_crate__" ^ String.concat "__" rest
 
@@ -177,7 +179,9 @@ let resolve_type_path ctx (p : path) : Longident.t =
       let last = List.hd rev in
       let mid = List.rev (List.tl rev) in
       let mod_lid =
-        if first = "crate" || first = "std" then
+        if first = "rt" then
+          lid_of_dot_string "Xcaml_prelude.Xc_rt"
+        else if first = "crate" || first = "std" then
           lid_of_dot_string (ocaml_module_name_of_crate_path (first :: mid))
         else
           match StringMap.find_opt first ctx.imports with
@@ -246,7 +250,9 @@ let resolve_value_or_ctor_path ctx ~is_ctor (p : path) : Longident.t =
       let last = List.hd rev in
       let mid = List.rev (List.tl rev) in
       let mod_lid =
-        if first = "crate" || first = "std" then
+        if first = "rt" then
+          lid_of_dot_string "Xcaml_prelude.Xc_rt"
+        else if first = "crate" || first = "std" then
           lid_of_dot_string (ocaml_module_name_of_crate_path (first :: mid))
         else
           match StringMap.find_opt first ctx.imports with
@@ -816,25 +822,78 @@ let group_top_items (items : top_item list) : [`FnGroup of fn_decl list | `TypeG
   in
   loop [] items
 
+(** Partition contiguous top-level functions into minimal Tarjan SCCs in
+    dependency order so non-cyclic polymorphic helpers (e.g. `cons`, `fold`)
+    are generalized before callers (`map`, `filter`, `flat_map`), while true
+    mutual-recursion cycles (`is_even` <-> `is_odd`, `parse_value` <-> `parse_array`)
+    are emitted as `let rec ... and ...`. *)
 let lower_fn_group ctx (fns : fn_decl list) : Parsetree.structure_item list =
-  (* Partition into minimal strongly-connected / mutually recursive groups or emit single recursive group when needed *)
-  let names = List.fold_left (fun s f -> StringSet.add f.fn_name.txt s) StringSet.empty fns in
-  let any_mutual =
-    List.exists (fun f ->
-      let fvs = free_vars_fn f in
-      StringSet.exists (fun n -> n <> f.fn_name.txt && StringSet.mem n fvs) names
-    ) fns
+  let arr = Array.of_list fns in
+  let n = Array.length arr in
+  let name_to_idx = Hashtbl.create n in
+  Array.iteri (fun i f -> Hashtbl.replace name_to_idx f.fn_name.txt i) arr;
+  let fvs_arr = Array.map free_vars_fn arr in
+  let adj =
+    Array.init n (fun i ->
+      StringSet.fold (fun v acc ->
+        match Hashtbl.find_opt name_to_idx v with
+        | Some j -> j :: acc
+        | None -> acc
+      ) fvs_arr.(i) []
+    )
   in
-  if any_mutual then
-    let vbs = List.map (lower_fn_binding ctx) fns in
-    let loc = span_merge (List.hd fns).fn_loc (List.hd (List.rev fns)).fn_loc in
-    [Str.value ~loc Recursive vbs]
-  else
-    List.map (fun f ->
-      let is_rec = StringSet.mem f.fn_name.txt (free_vars_fn f) in
-      let flag = if is_rec then Recursive else Nonrecursive in
-      Str.value ~loc:f.fn_loc flag [lower_fn_binding ctx f]
-    ) fns
+  (* Tarjan's SCC algorithm — outputs SCCs in reverse topological (dependency-first) order *)
+  let index = ref 0 in
+  let indices = Array.make n (-1) in
+  let lowlink = Array.make n 0 in
+  let on_stack = Array.make n false in
+  let stack = ref [] in
+  let sccs = ref [] in
+  let rec strongconnect v =
+    indices.(v) <- !index;
+    lowlink.(v) <- !index;
+    incr index;
+    stack := v :: !stack;
+    on_stack.(v) <- true;
+    List.iter (fun w ->
+      if indices.(w) = -1 then begin
+        strongconnect w;
+        lowlink.(v) <- min lowlink.(v) lowlink.(w)
+      end else if on_stack.(w) then
+        lowlink.(v) <- min lowlink.(v) indices.(w)
+    ) adj.(v);
+    if lowlink.(v) = indices.(v) then begin
+      let comp = ref [] in
+      let stop = ref false in
+      while not !stop do
+        match !stack with
+        | w :: rest ->
+            stack := rest;
+            on_stack.(w) <- false;
+            comp := w :: !comp;
+            if w = v then stop := true
+        | [] -> stop := true
+      done;
+      sccs := List.sort compare !comp :: !sccs
+    end
+  in
+  for i = 0 to n - 1 do
+    if indices.(i) = -1 then strongconnect i
+  done;
+  (* `sccs` has dependencies at the tail, so List.rev emits dependencies first! *)
+  List.rev !sccs
+  |> List.map (fun comp ->
+       match comp with
+       | [i] ->
+           let f = arr.(i) in
+           let self_rec = List.mem i adj.(i) in
+           let flag = if self_rec then Recursive else Nonrecursive in
+           Str.value ~loc:f.fn_loc flag [lower_fn_binding ctx f]
+       | many ->
+           let fs = List.map (fun i -> arr.(i)) many in
+           let vbs = List.map (lower_fn_binding ctx) fs in
+           let loc = span_merge (List.hd fs).fn_loc (List.hd (List.rev fs)).fn_loc in
+           Str.value ~loc Recursive vbs)
 
 let lower_effect_decl ctx (ed : effect_decl) : Parsetree.structure_item =
   let loc = ed.eff_loc in
