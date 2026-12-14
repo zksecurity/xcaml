@@ -1,0 +1,9 @@
+error[E0019]: cannot mutate immutable record field 'value'
+ --> <TMP>/diag_immut/diag_immut.xc:4:5
+  |
+4 |     b.value = 2;
+  |     ^^^^^^^^^^^ field is immutable
+  |
+  = help: declare `mut value: ...` in the record type, or use functional update `{ ...record, value: value }`
+  = note: record fields in XCaml are immutable by default
+  = note: run `xcaml explain E0019` for more information

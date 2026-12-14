@@ -1,0 +1,8 @@
+error[E0017]: mismatched condition type in 'if' expression
+ --> <TMP>/diag_if_cond/diag_if_cond.xc:2:8
+  |
+2 |     if 42 { println("yes"); }
+  |        ^^ expected Bool, found Int
+  |
+  = help: the condition of an 'if' expression must evaluate to Bool (`true` or `false`)
+  = note: run `xcaml explain E0017` for more information

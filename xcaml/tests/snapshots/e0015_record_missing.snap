@@ -1,0 +1,8 @@
+error[E0015]: missing record field: age
+ --> <TMP>/diag_record_missing/diag_record_missing.xc:3:19
+  |
+3 |     let u: User = { name: "Ada" };
+  |                   ^^^^^^^^^^^^^^^ missing age
+  |
+  = help: add the missing field to this record literal
+  = note: run `xcaml explain E0015` for more information

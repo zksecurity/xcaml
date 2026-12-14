@@ -1,0 +1,8 @@
+error[E0014]: cannot call a non-function value
+ --> <TMP>/diag_nonfn/diag_nonfn.xc:3:5
+  |
+3 |     x(1);
+  |     ^ this expression has type Int, which is not a function
+  |
+  = help: check whether you meant to call a function or remove the `(...)` call arguments
+  = note: run `xcaml explain E0014` for more information

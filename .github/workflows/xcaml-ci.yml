@@ -1,0 +1,33 @@
+name: XCaml CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure and build OCaml 5.5.2 compiler foundation
+        run: |
+          ./configure --prefix="$(pwd)/_install" --enable-ocamltest
+          make -j"$(nproc)"
+          make install
+
+      - name: Build XCaml compiler, prelude, and CLI
+        run: make -C xcaml
+
+      - name: Run XCaml test suite (parser, typing, snapshots, e2e, CLI)
+        run: make -C xcaml test
+
+      - name: Run upstream OCaml regression suites
+        run: |
+          make -j"$(nproc)" ocamltest
+          make -C testsuite one DIR=tests/basic
+          make -C testsuite one DIR=tests/effects
+          make -C testsuite one DIR=tests/compiler-libs
+          make -C testsuite one DIR=tests/ast-invariants
+          make -C testsuite one DIR=tests/typing-misc

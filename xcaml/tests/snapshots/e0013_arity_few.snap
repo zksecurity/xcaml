@@ -1,0 +1,12 @@
+error[E0013]: wrong number of arguments to function 'add'
+ --> <TMP>/diag_arity_few/diag_arity_few.xc:6:13
+  |
+1 | fn add(x, y) {
+  |    --- 'add' defined here with 2 parameters
+...
+6 |     let r = add(1);
+  |             ^^^^^^ expected 2 arguments, found 1
+  |
+  = help: supply all 2 arguments, or create an explicit closure for partial application
+  = note: XCaml does not perform implicit partial application
+  = note: run `xcaml explain E0013` for more information

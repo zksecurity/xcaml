@@ -1,0 +1,12 @@
+error[E0013]: wrong number of arguments to function 'id'
+ --> <TMP>/diag_arity_poly/diag_arity_poly.xc:6:13
+  |
+1 | fn id(x) {
+  |    -- 'id' defined here with 1 parameter
+...
+6 |     let _ = id(1, 2);
+  |             ^^^^^^^^ expected 1 argument, found 2
+  |
+  = help: remove 1 extra argument
+  = note: XCaml does not perform implicit partial application
+  = note: run `xcaml explain E0013` for more information

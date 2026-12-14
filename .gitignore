@@ -334,3 +334,11 @@ META
 /yacc/ocamlyacc
 /yacc/version.h
 /yacc/.gdb_history
+
+# XCaml build outputs
+/_install
+/xcaml/_build
+/xcaml/tests/_tmp
+/examples/*/target
+target/
+

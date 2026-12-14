@@ -1,0 +1,8 @@
+error[E0010]: cannot find value 'balanc' in this scope
+ --> <TMP>/diag_undef/diag_undef.xc:3:17
+  |
+3 |     println_int(balanc);
+  |                 ^^^^^^ not found in this scope
+  |
+  = help: did you mean: `balance`
+  = note: run `xcaml explain E0010` for more information

@@ -1,0 +1,13 @@
+error[E0020]: cannot access private item 'hidden' from module 'crate::secret'
+ --> <TMP>/proj_priv/src/main.xc:2:25
+  |
+2 | fn main() { println_int(secret::hidden()); }
+  |                         ^^^^^^^^^^^^^^ 'hidden' is private in module 'crate::secret'
+ ::: <TMP>/proj_priv/src/secret.xc:1:4
+  |
+1 | fn hidden() -> Int { 42 }
+  |    ------ 'hidden' is private here
+  |
+  = help: mark 'hidden' with `pub` in module 'crate::secret' to export it
+  = note: definitions in XCaml are private by default
+  = note: run `xcaml explain E0020` for more information

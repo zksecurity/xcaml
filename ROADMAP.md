@@ -1,0 +1,69 @@
+# XCaml Roadmap
+
+This roadmap tracks progress against the bootstrap milestones defined for XCaml.
+
+## Milestone 0 — Establish the Fork (Completed)
+
+- [x] Fork latest stable OCaml compiler (`5.5.2`, commit `c7b6787eb`) preserving full upstream Git history and LGPL-2.1-with-linking-exception license
+- [x] Establish reproducible local build (`./configure --prefix=... && make -j && make install`)
+- [x] Verify upstream OCaml test suites pass (`basic`, `effects`, `compiler-libs`, `ast-invariants`, `typing-misc`, `parallel`)
+- [x] Study and document OCaml compiler architecture and XCaml extension points (`docs/ARCHITECTURE.md`)
+- [x] Create project documentation (`README.md`, `AGENTS.md`, `ROADMAP.md`, `docs/DESIGN.md`, `docs/LANGUAGE_SPEC.md`, `docs/DIAGNOSTICS.md`, `docs/UPSTREAM.md`, RFCs 0001–0003)
+- [x] Establish CI workflow (`.github/workflows/xcaml-ci.yml`)
+
+## Milestone 1 — XCaml Syntax & Native Compilation (In Progress / v0.1 Core Implemented)
+
+- [x] Hand-written lexer (`xcaml_lexer.ml`) and recursive-descent/Pratt parser (`xcaml_parser.ml`) with exact spans and syntax error recovery
+- [x] Surface AST (`xcaml_ast.ml`) and lowering to OCaml 5.5.2 `Parsetree` (`xcaml_lower.ml`)
+- [x] Functions with parenthesized declarations and calls, multiple parameters, 0-arg functions, closures `(x) => ...`, automatic recursion & mutual-recursion SCC detection
+- [x] Explicit arity enforcement via nominal uncurried packs (zero accidental partial application)
+- [x] Local bindings (`let`, `let mut`, pattern destructuring), blocks, conditionals, `while` loops
+- [x] Integers, floats, booleans, strings, chars, lists, tuples, records, functional record update (`{ ...r, f: v }`), mutable record fields
+- [x] Algebraic data types (variants with payloads), generic type parameters `<T, E>`, exhaustive pattern matching with guards
+- [x] In-process native compilation via OCaml `Typemod` + `Optcompile` + `Asmlink` producing standalone native executables
+- [ ] Effect handlers surface syntax (`effect`, `perform`, `handle`)
+- [ ] First-class functors with ergonomic XCaml syntax
+- [ ] Unified arithmetic / predictable integer types (`Int64`, `UInt64`, `UInt32`) — future RFCs
+
+## Milestone 2 — First-Class Compiler Diagnostics (In Progress / v0.1 Core Implemented)
+
+- [x] Structured diagnostic IR (`xcaml_diag.ml`): stable error codes (`E0001`–`E0099`, `W0001`–`W0099`), severity, multi-span primary/secondary labels, notes, help, structured suggestions with applicability
+- [x] Human-readable Rust/Elm-style terminal renderer with multi-line gutter and underline spans
+- [x] Deterministic JSON output (`--json`) for AI agents and tooling
+- [x] `xcaml explain <CODE>` extended error documentation
+- [x] Direct structured interception of OCaml `Typecore.Error`, `Env.Error`, `Typetexp.Error`, `Typedecl.Error`, and `Warnings` (non-exhaustive match, unreachable pattern)
+- [x] Function arity mismatch diagnostics (`E0013`) and XCaml-syntax type pretty-printing (`xcaml_type_print.ml`)
+- [x] Initial constraint provenance tracking (`xcaml_provenance.ml`) pointing back to why a parameter's type was inferred (e.g. `x * 2` constrains `x : Int`)
+- [x] Diagnostic snapshot test suite
+- [ ] Deep unification provenance inside OCaml `typing/ctype.ml` for multi-hop constraint chains
+- [ ] Multi-error recovery across independent type-checking items in a module
+
+## Milestone 3 — Projects & Directory-Based Modules (In Progress / v0.1 Core Implemented)
+
+- [x] `.xc` source files and `xcaml.toml` project manifest
+- [x] Directory-based module discovery (`src/main.xc`, `src/account.xc`, `src/crypto/hash.xc`)
+- [x] Explicit `use crate::...` and `use std::...` imports
+- [x] Automatic topological dependency ordering & circular module dependency diagnostics (`E0030`)
+- [x] Private-by-default visibility with `pub` export enforcement (`E0020`) and no mandatory `.mli` files
+- [x] Library + executable target support
+- [ ] Nested package workspaces and external dependency crates
+
+## Milestone 4 — Developer Experience & Unified CLI (In Progress / v0.1 Core Implemented)
+
+- [x] `xcaml new <name>` / `xcaml init`
+- [x] `xcaml build` / `xcaml build --release`
+- [x] `xcaml run`
+- [x] `xcaml check` (with `--json`)
+- [x] `xcaml test` (discovers `#[test]` functions, compiles & runs native test harness, supports `--json`)
+- [x] `xcaml fmt` (canonical formatter)
+- [x] `xcaml explain <code>`
+- [x] AI-agent semantic commands: `xcaml type-of <file>:<line>:<col>`, `xcaml symbols <file>`
+- [ ] `xcaml fix`, `xcaml lint`, `xcaml doc`, `xcaml bench`, `xcaml repl`
+
+## Milestone 5 — Ecosystem (Planned)
+
+- [ ] Dependency resolution & `xcaml.lock` (reusing opam/0install solver infrastructure)
+- [ ] OCaml library FFI/interoperability bridge
+- [ ] Modernized `std::*` library namespaces (`std::collections`, `std::io`, `std::fs`, `std::net`, `std::sync`, ...)
+- [ ] Language Server (`xcaml lsp`) with hover, completion, go-to-definition, references, inlay hints
+- [ ] AI coding agent benchmark suite comparing XCaml vs OCaml

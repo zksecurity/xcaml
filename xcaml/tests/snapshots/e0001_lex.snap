@@ -1,0 +1,26 @@
+error[E0001]: unterminated string literal
+ --> <TMP>/diag_lex/diag_lex.xc:2:13
+  |
+2 |     let s = "hello;
+  |             ^^^^^^^ unterminated string literal
+  |
+  = help: add a closing '"' to terminate the string literal
+  = note: run `xcaml explain E0001` for more information
+error[E0002]: expected ';', found end of file
+ --> <TMP>/diag_lex/diag_lex.xc:4:1
+  |
+4 | 
+  | ^ expected ';', found end of file
+  |
+  = note: run `xcaml explain E0002` for more information
+error[E0002]: expected '}', found end of file
+ --> <TMP>/diag_lex/diag_lex.xc:4:1
+  |
+1 | fn main() {
+  |           - unclosed '{' opened here
+...
+4 | 
+  | ^ expected '}', found end of file
+  |
+  = help: add a matching '}'
+  = note: run `xcaml explain E0002` for more information

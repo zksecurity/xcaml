@@ -1,0 +1,11 @@
+error[E0012]: incompatible argument type
+ --> <TMP>/diag_provenance/diag_provenance.xc:6:12
+  |
+2 |     x * 2
+  |     ----- x must be Int because of this operation
+...
+6 |     double("hello");
+  |            ^^^^^^^ expected Int, found String
+  |
+  = help: pass a value of type Int to double()
+  = note: run `xcaml explain E0012` for more information

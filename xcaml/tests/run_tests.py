@@ -1,0 +1,504 @@
+#!/usr/bin/env python3
+"""
+XCaml Compiler & Toolchain Test Suite
+
+Covers:
+  1. Lexer & parser tests (including syntax error recovery)
+  2. Positive end-to-end native compilation & execution tests (xcamlc)
+  3. Negative type-checking & diagnostic snapshot tests (human TTY + JSON schema)
+  4. Multi-file module resolution, pub visibility (E0020), and cycle detection (E0030)
+  5. Formatter round-trip & idempotency tests (xcaml fmt)
+  6. Unified CLI integration tests (new, check, build, run, test, explain, type-of, symbols)
+  7. End-to-end examples/ledger project verification
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+XCAML = ROOT / "_install" / "bin" / "xcaml"
+XCAMLC = ROOT / "_install" / "bin" / "xcamlc"
+SNAP_DIR = ROOT / "xcaml" / "tests" / "snapshots"
+TMP_ROOT = ROOT / "xcaml" / "tests" / "_tmp"
+
+UPDATE_SNAPSHOTS = "--update-snapshots" in sys.argv
+
+passed = 0
+failed = 0
+
+
+def run_cmd(args, cwd=None):
+    return subprocess.run(
+        [str(a) for a in args],
+        cwd=str(cwd) if cwd else None,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def assert_eq(actual, expected, msg=""):
+    if actual != expected:
+        raise AssertionError(f"{msg}\nExpected:\n{expected!r}\nActual:\n{actual!r}")
+
+
+def assert_in(needle, haystack, msg=""):
+    if needle not in haystack:
+        raise AssertionError(f"{msg}\nExpected substring:\n{needle!r}\nIn:\n{haystack!r}")
+
+
+def check_snapshot(name, actual_text):
+    SNAP_DIR.mkdir(parents=True, exist_ok=True)
+    snap_path = SNAP_DIR / f"{name}.snap"
+    normalized = actual_text.replace(str(TMP_ROOT), "<TMP>").replace(str(ROOT), "<ROOT>")
+    if UPDATE_SNAPSHOTS or not snap_path.exists():
+        snap_path.write_text(normalized, encoding="utf-8")
+        return
+    expected = snap_path.read_text(encoding="utf-8")
+    assert_eq(normalized, expected, f"Diagnostic snapshot mismatch for '{name}' ({snap_path})")
+
+
+def test(name):
+    def decorator(fn):
+        global passed, failed
+        try:
+            fn()
+            print(f"  [PASS] {name}")
+            passed += 1
+        except Exception as e:
+            print(f"  [FAIL] {name}: {e}")
+            failed += 1
+        return fn
+    return decorator
+
+
+def compile_and_run_single(name, source):
+    work = TMP_ROOT / name
+    work.mkdir(parents=True, exist_ok=True)
+    src_path = work / f"{name}.xc"
+    exe_path = work / name
+    src_path.write_text(source, encoding="utf-8")
+    res = run_cmd([XCAMLC, src_path, "-o", exe_path])
+    if res.returncode != 0:
+        raise AssertionError(f"Compilation failed:\nstdout: {res.stdout}\nstderr: {res.stderr}")
+    run = run_cmd([exe_path])
+    if run.returncode != 0:
+        raise AssertionError(f"Execution failed (rc={run.returncode}):\nstdout: {run.stdout}\nstderr: {run.stderr}")
+    return run.stdout
+
+
+def check_single_error(name, source, expected_code, snap_name=None):
+    work = TMP_ROOT / name
+    work.mkdir(parents=True, exist_ok=True)
+    src_path = work / f"{name}.xc"
+    src_path.write_text(source, encoding="utf-8")
+
+    # Human output
+    res = run_cmd([XCAML, "check", src_path])
+    if res.returncode == 0:
+        raise AssertionError(f"Expected compilation failure with {expected_code}, but succeeded")
+    assert_in(f"[{expected_code}]", res.stderr, "Expected error code in human output")
+    if snap_name:
+        check_snapshot(snap_name, res.stderr)
+
+    # JSON output validation
+    jres = run_cmd([XCAML, "check", "--json", src_path])
+    if jres.returncode == 0:
+        raise AssertionError(f"Expected JSON check failure with {expected_code}")
+    data = json.loads(jres.stdout)
+    assert_eq(data["schema_version"], 1, "JSON schema_version")
+    assert_eq(data["ok"], False, "JSON ok flag")
+    codes = [d["code"] for d in data["diagnostics"]]
+    if expected_code not in codes:
+        raise AssertionError(f"Expected {expected_code} in JSON codes {codes}")
+    return res.stderr, data
+
+
+def main():
+    if TMP_ROOT.exists():
+        shutil.rmtree(TMP_ROOT)
+    TMP_ROOT.mkdir(parents=True, exist_ok=True)
+
+    print("=== 1. End-to-End Native Compilation & Semantics ===")
+
+    @test("e2e: arithmetic, locals, conditionals, strings, pipe")
+    def _():
+        out = compile_and_run_single("e2e_basics", """
+fn square(x) {
+    x * x
+}
+
+fn classify(n: Int) -> String {
+    if n < 0 {
+        "negative"
+    } else if n == 0 {
+        "zero"
+    } else {
+        "positive"
+    }
+}
+
+fn main() {
+    let a = 3 |> square;
+    let b = (10 + 20) * 2 - 5;
+    println(int_to_string(a) ++ "," ++ int_to_string(b) ++ "," ++ classify(-1) ++ "," ++ classify(0) ++ "," ++ classify(7));
+}
+""")
+        assert_eq(out.strip(), "9,55,negative,zero,positive")
+
+    @test("e2e: closures, explicit partial application, higher-order std::list")
+    def _():
+        out = compile_and_run_single("e2e_closures", """
+use std::list;
+
+fn add(x, y) {
+    x + y
+}
+
+fn make_multiplier(k) {
+    (x) => x * k
+}
+
+fn main() {
+    let inc = (x) => add(x, 1);
+    let triple = make_multiplier(3);
+    let xs = [1, 2, 3, 4];
+    let ys = list::map(xs, inc);
+    let zs = list::filter(ys, (n) => n % 2 == 0);
+    let sum = list::fold(zs, 0, (acc, n) => acc + triple(n));
+    println_int(sum);
+}
+""")
+        # xs=[1,2,3,4] -> ys=[2,3,4,5] -> zs=[2,4] -> triple -> 6+12 = 18
+        assert_eq(out.strip(), "18")
+
+    @test("e2e: records, spread update, mutable fields, let mut, while loop")
+    def _():
+        out = compile_and_run_single("e2e_records_mut", """
+type Counter = {
+    label: String,
+    mut count: Int,
+};
+
+type Account = {
+    name: String,
+    balance: Int,
+};
+
+fn main() {
+    let acc = { name: "Alice", balance: 100 };
+    let acc2 = { ...acc, balance: acc.balance + 50 };
+    let c = { label: "ticks", count: 0 };
+    let mut i = 0;
+    while i < 5 {
+        c.count = c.count + i;
+        i = i + 1;
+    }
+    println(acc2.name ++ ":" ++ int_to_string(acc2.balance) ++ ":" ++ c.label ++ ":" ++ int_to_string(c.count));
+}
+""")
+        assert_eq(out.strip(), "Alice:150:ticks:10")
+
+    @test("e2e: generic ADTs, exhaustive pattern matching, guards, list cons patterns")
+    def _():
+        out = compile_and_run_single("e2e_adt_match", """
+type Tree<T> =
+    | Leaf
+    | Node(Tree<T>, T, Tree<T>);
+
+fn sum_tree(t: Tree<Int>) -> Int {
+    match t {
+        Leaf => 0,
+        Node(l, v, r) => sum_tree(l) + v + sum_tree(r),
+    }
+}
+
+fn describe_list(xs: List<Int>) -> String {
+    match xs {
+        [] => "empty",
+        [x] if x > 10 => "big-single",
+        [x] => "single:" ++ int_to_string(x),
+        [h, ..t] => "head:" ++ int_to_string(h) ++ ",rest:" ++ int_to_string(sum_list(t)),
+    }
+}
+
+fn sum_list(xs: List<Int>) -> Int {
+    match xs {
+        [] => 0,
+        [h, ..t] => h + sum_list(t),
+    }
+}
+
+fn main() {
+    let tr = Node(Node(Leaf, 1, Leaf), 2, Node(Leaf, 3, Leaf));
+    println(int_to_string(sum_tree(tr)) ++ "|" ++ describe_list([]) ++ "|" ++ describe_list([42]) ++ "|" ++ describe_list([1, 2, 3]));
+}
+""")
+        assert_eq(out.strip(), "6|empty|big-single|head:1,rest:5")
+
+    @test("e2e: automatic mutual recursion without `rec` keyword")
+    def _():
+        out = compile_and_run_single("e2e_mutual_rec", """
+fn is_even(n: Int) -> Bool {
+    if n == 0 { true } else { is_odd(n - 1) }
+}
+
+fn is_odd(n: Int) -> Bool {
+    if n == 0 { false } else { is_even(n - 1) }
+}
+
+fn main() {
+    println(bool_to_string(is_even(10)) ++ "," ++ bool_to_string(is_odd(10)) ++ "," ++ bool_to_string(is_odd(7)));
+}
+""")
+        assert_eq(out.strip(), "true,false,true")
+
+    @test("e2e: std::string, std::option, std::result, std::math, std::collections")
+    def _():
+        out = compile_and_run_single("e2e_stdlib", """
+use std::string;
+use std::option;
+use std::result;
+use std::math;
+use std::collections;
+
+fn main() {
+    let s = string::trim("  hello xcaml  ");
+    let up = string::to_upper(s);
+    let parsed = option::unwrap_or(string::to_int("42"), 0);
+    let r = result::map(Ok(parsed), (x) => math::pow(x, 2));
+    let v = result::unwrap_or(r, -1);
+
+    let m = collections::new_map();
+    collections::insert(m, "score", v);
+    let got = option::unwrap_or(collections::get(m, "score"), 0);
+    println(up ++ ":" ++ int_to_string(got));
+}
+""")
+        assert_eq(out.strip(), "HELLO XCAML:1764")
+
+    print("\n=== 2. Diagnostic Snapshots & Negative Type-Checking Tests ===")
+
+    @test("diag E0001: lexer error (unterminated string)")
+    def _():
+        check_single_error("diag_lex", 'fn main() {\n    let s = "hello;\n}\n', "E0001", "e0001_lex")
+
+    @test("diag E0002: syntax error with unclosed delimiter & recovery")
+    def _():
+        _, data = check_single_error(
+            "diag_syntax",
+            "fn a() {\n    let x = 1\n}\nfun bad() { 1 }\n",
+            "E0002",
+            "e0002_syntax",
+        )
+        assert len(data["diagnostics"]) >= 2, f"Expected multiple recovered errors, got {len(data['diagnostics'])}"
+
+    @test("diag E0010: undefined variable with typo suggestion")
+    def _():
+        _, data = check_single_error(
+            "diag_undef",
+            "fn main() {\n    let balance = 1000;\n    println_int(balanc);\n}\n",
+            "E0010",
+            "e0010_undef_typo",
+        )
+        assert data["diagnostics"][0]["suggestions"][0]["replacement"] == "balance"
+
+    @test("diag E0012: incompatible argument type with multi-span constraint provenance")
+    def _():
+        stderr, data = check_single_error(
+            "diag_provenance",
+            'fn double(x) {\n    x * 2\n}\n\nfn main() {\n    double("hello");\n}\n',
+            "E0012",
+            "e0012_provenance",
+        )
+        assert_in("x must be Int because of this operation", stderr)
+        assert_in("expected Int, found String", stderr)
+        assert len(data["diagnostics"][0]["spans"]) == 2
+
+    @test("diag E0013: arity mismatch (too few args -> no accidental partial app)")
+    def _():
+        stderr, _ = check_single_error(
+            "diag_arity_few",
+            "fn add(x, y) {\n    x + y\n}\n\nfn main() {\n    let r = add(1);\n    println_int(r);\n}\n",
+            "E0013",
+            "e0013_arity_few",
+        )
+        assert_in("expected 2 arguments, found 1", stderr)
+
+    @test("diag E0013: arity mismatch on polymorphic function (too many args)")
+    def _():
+        stderr, _ = check_single_error(
+            "diag_arity_poly",
+            "fn id(x) {\n    x\n}\n\nfn main() {\n    let _ = id(1, 2);\n}\n",
+            "E0013",
+            "e0013_arity_poly",
+        )
+        assert_in("expected 1 argument, found 2", stderr)
+
+    @test("diag E0014: calling non-function value")
+    def _():
+        check_single_error(
+            "diag_nonfn",
+            "fn main() {\n    let x = 42;\n    x(1);\n}\n",
+            "E0014",
+            "e0014_non_function",
+        )
+
+    @test("diag E0015: missing record field")
+    def _():
+        check_single_error(
+            "diag_record_missing",
+            'type User = { name: String, age: Int };\nfn main() {\n    let u: User = { name: "Ada" };\n    println(u.name);\n}\n',
+            "E0015",
+            "e0015_record_missing",
+        )
+
+    @test("diag E0017: non-Bool if condition")
+    def _():
+        check_single_error(
+            "diag_if_cond",
+            "fn main() {\n    if 42 { println(\"yes\"); }\n}\n",
+            "E0017",
+            "e0017_if_cond",
+        )
+
+    @test("diag E0019: mutating immutable record field")
+    def _():
+        check_single_error(
+            "diag_immut",
+            "type Box = { value: Int };\nfn main() {\n    let b = { value: 1 };\n    b.value = 2;\n}\n",
+            "E0019",
+            "e0019_immutable_field",
+        )
+
+    @test("diag W0001 & W0002: non-exhaustive match and unreachable arm warnings")
+    def _():
+        work = TMP_ROOT / "diag_warnings"
+        work.mkdir(parents=True, exist_ok=True)
+        src = work / "warn.xc"
+        src.write_text(
+            'type Color = | Red | Green | Blue;\n'
+            'fn f(c: Color) -> Int {\n'
+            '    match c {\n'
+            '        Red => 1,\n'
+            '        Green => 2,\n'
+            '    }\n'
+            '}\n'
+            'fn g(c: Color) -> Int {\n'
+            '    match c {\n'
+            '        _ => 0,\n'
+            '        Red => 1,\n'
+            '    }\n'
+            '}\n'
+            'fn main() { println_int(f(Red) + g(Blue)); }\n',
+            encoding="utf-8",
+        )
+        jres = run_cmd([XCAML, "check", "--json", src])
+        assert_eq(jres.returncode, 0, f"Expected warning-only check to succeed: {jres.stderr}")
+        data = json.loads(jres.stdout)
+        codes = {d["code"] for d in data["diagnostics"]}
+        assert "W0001" in codes and "W0002" in codes, f"Expected W0001 and W0002 in {codes}"
+
+    print("\n=== 3. Multi-File Modules, Visibility (E0020) & Cycle Detection (E0030) ===")
+
+    @test("module visibility E0020: private function blocked across modules")
+    def _():
+        proj = TMP_ROOT / "proj_priv"
+        (proj / "src").mkdir(parents=True, exist_ok=True)
+        (proj / "xcaml.toml").write_text('[package]\nname = "priv"\nversion = "0.1.0"\n', encoding="utf-8")
+        (proj / "src" / "secret.xc").write_text("fn hidden() -> Int { 42 }\npub fn visible() -> Int { hidden() }\n", encoding="utf-8")
+        (proj / "src" / "main.xc").write_text("use crate::secret;\nfn main() { println_int(secret::hidden()); }\n", encoding="utf-8")
+        res = run_cmd([XCAML, "check"], cwd=proj)
+        assert res.returncode != 0, "Expected E0020 failure"
+        assert_in("[E0020]", res.stderr)
+        check_snapshot("e0020_private_access", res.stderr)
+
+    @test("module cycle E0030: circular import detected with clear cycle trace")
+    def _():
+        proj = TMP_ROOT / "proj_cycle"
+        (proj / "src").mkdir(parents=True, exist_ok=True)
+        (proj / "xcaml.toml").write_text('[package]\nname = "cyc"\nversion = "0.1.0"\n', encoding="utf-8")
+        (proj / "src" / "a.xc").write_text("use crate::b;\npub fn fa() -> Int { b::fb() }\n", encoding="utf-8")
+        (proj / "src" / "b.xc").write_text("use crate::a;\npub fn fb() -> Int { a::fa() }\n", encoding="utf-8")
+        (proj / "src" / "main.xc").write_text("use crate::a;\nfn main() { println_int(a::fa()); }\n", encoding="utf-8")
+        res = run_cmd([XCAML, "check"], cwd=proj)
+        assert res.returncode != 0, "Expected E0030 cycle failure"
+        assert_in("[E0030]", res.stderr)
+        assert_in("dependency cycle:", res.stderr)
+
+    print("\n=== 4. Formatter Round-Trip, AI-Agent Queries & Unified CLI ===")
+
+    @test("fmt: canonical formatting round-trip & idempotency")
+    def _():
+        work = TMP_ROOT / "fmt_test"
+        work.mkdir(parents=True, exist_ok=True)
+        f = work / "messy.xc"
+        f.write_text("fn   add(x:Int,y:Int)->Int{let s=x+y;s}\nfn main(){println_int(add(20,22));}\n", encoding="utf-8")
+        res1 = run_cmd([XCAML, "fmt", f])
+        assert_eq(res1.returncode, 0, res1.stderr)
+        first = f.read_text(encoding="utf-8")
+        # Second fmt --check must pass with 0 changes
+        res2 = run_cmd([XCAML, "fmt", "--check", f])
+        assert_eq(res2.returncode, 0, f"Formatter not idempotent:\n{first}")
+        # Formatted code must still compile and run
+        exe = work / "messy"
+        assert_eq(run_cmd([XCAMLC, f, "-o", exe]).returncode, 0)
+        assert_eq(run_cmd([exe]).stdout.strip(), "42")
+
+    @test("cli: xcaml new, check, build, run, test, explain")
+    def _():
+        proj_parent = TMP_ROOT / "cli_new"
+        proj_parent.mkdir(parents=True, exist_ok=True)
+        assert_eq(run_cmd([XCAML, "new", "hello_app"], cwd=proj_parent).returncode, 0)
+        proj = proj_parent / "hello_app"
+        assert_eq(run_cmd([XCAML, "check"], cwd=proj).returncode, 0)
+        assert_eq(run_cmd([XCAML, "build"], cwd=proj).returncode, 0)
+        run_res = run_cmd([XCAML, "run"], cwd=proj)
+        assert_eq(run_res.returncode, 0, run_res.stderr)
+        assert_eq(run_res.stdout.strip(), "Hello, XCaml!")
+        test_res = run_cmd([XCAML, "test", "--json"], cwd=proj)
+        assert_eq(test_res.returncode, 0, test_res.stderr)
+        tdata = json.loads(test_res.stdout)
+        assert_eq(tdata["ok"], True)
+        assert_eq(tdata["passed"], 1)
+        for code in ["E0001", "E0002", "E0010", "E0012", "E0013", "E0020", "E0030", "W0001"]:
+            er = run_cmd([XCAML, "explain", code])
+            assert_eq(er.returncode, 0, f"explain {code} failed")
+            assert_in(code, er.stdout)
+
+    @test("examples/ledger: full multi-file project build, run, test, symbols, type-of")
+    def _():
+        ledger = ROOT / "examples" / "ledger"
+        assert_eq(run_cmd([XCAML, "check", "--json"], cwd=ledger).returncode, 0)
+        assert_eq(run_cmd([XCAML, "build", "--release"], cwd=ledger).returncode, 0)
+        r = run_cmd([XCAML, "run"], cwd=ledger)
+        assert_eq(r.returncode, 0, r.stderr)
+        assert_in("Alice balance after withdraw: 900", r.stdout)
+        assert_in("Signed withdraw ok, balance: 750", r.stdout)
+        assert_in("Doubled total: 200", r.stdout)
+        t = run_cmd([XCAML, "test", "--json"], cwd=ledger)
+        assert_eq(t.returncode, 0, t.stderr)
+        tdata = json.loads(t.stdout)
+        assert_eq(tdata["ok"], True)
+        assert_eq(tdata["passed"], 4)
+        # AI-agent semantic queries on multi-file project
+        sym_r = run_cmd([XCAML, "symbols", "--json", ledger / "src" / "account.xc"])
+        assert_eq(sym_r.returncode, 0, sym_r.stderr)
+        sdata = json.loads(sym_r.stdout)
+        sym_names = {s["name"]: s["type"] for s in sdata["symbols"]}
+        assert_eq(sym_names["withdraw"], "fn(Account, Int) -> Result<Account, TransferError>")
+        ty_r = run_cmd([XCAML, "type-of", "--json", f"{ledger / 'src' / 'main.xc'}:6:9"])
+        assert_eq(ty_r.returncode, 0, ty_r.stderr)
+        assert_eq(json.loads(ty_r.stdout)["type"], "account::Account")
+
+    print(f"\nSummary: {passed} passed, {failed} failed")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
