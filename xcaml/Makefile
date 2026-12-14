@@ -26,13 +26,14 @@ CORE_MODULES := \
 	xcaml_module \
 	xcaml_compiler \
 	xcaml_query \
-	xcaml_fmt
+	xcaml_fmt \
+	xcaml_lint
 
 CORE_CMXS := $(addprefix $(SRC_BUILD)/,$(addsuffix .cmx,$(CORE_MODULES)))
 
 .PHONY: all install clean test
 
-all: $(RUNTIME_BUILD)/xcaml_prelude.cmx $(BIN_BUILD)/xcaml $(BIN_BUILD)/xcamlc install
+all: $(RUNTIME_BUILD)/xcaml_prelude.cmx $(BIN_BUILD)/xcaml $(BIN_BUILD)/xcamlc $(BIN_BUILD)/xcamlup install
 
 $(RUNTIME_BUILD) $(SRC_BUILD) $(BIN_BUILD):
 	mkdir -p $@
@@ -52,7 +53,8 @@ $(SRC_BUILD)/xcaml_lower.cmx: $(SRC_BUILD)/xcaml_ast.cmx
 $(SRC_BUILD)/xcaml_module.cmx: $(SRC_BUILD)/xcaml_ast.cmx $(SRC_BUILD)/xcaml_parser.cmx $(SRC_BUILD)/xcaml_diag.cmx $(SRC_BUILD)/xcaml_lower.cmx
 $(SRC_BUILD)/xcaml_compiler.cmx: $(SRC_BUILD)/xcaml_ast.cmx $(SRC_BUILD)/xcaml_parser.cmx $(SRC_BUILD)/xcaml_provenance.cmx $(SRC_BUILD)/xcaml_diag.cmx $(SRC_BUILD)/xcaml_lower.cmx $(SRC_BUILD)/xcaml_module.cmx
 $(SRC_BUILD)/xcaml_query.cmx: $(SRC_BUILD)/xcaml_ast.cmx $(SRC_BUILD)/xcaml_type_print.cmx $(SRC_BUILD)/xcaml_diag.cmx
-$(SRC_BUILD)/xcaml_fmt.cmx: $(SRC_BUILD)/xcaml_ast.cmx $(SRC_BUILD)/xcaml_parser.cmx $(SRC_BUILD)/xcaml_diag.cmx
+$(SRC_BUILD)/xcaml_fmt.cmx: $(SRC_BUILD)/xcaml_ast.cmx $(SRC_BUILD)/xcaml_lexer.cmx $(SRC_BUILD)/xcaml_parser.cmx $(SRC_BUILD)/xcaml_diag.cmx
+$(SRC_BUILD)/xcaml_lint.cmx: $(SRC_BUILD)/xcaml_ast.cmx $(SRC_BUILD)/xcaml_diag.cmx $(SRC_BUILD)/xcaml_module.cmx
 $(SRC_BUILD)/xcaml_cli.cmx: $(CORE_CMXS)
 $(SRC_BUILD)/xcamlc_main.cmx: $(CORE_CMXS)
 
@@ -64,10 +66,14 @@ $(BIN_BUILD)/xcaml: $(CORE_CMXS) $(SRC_BUILD)/xcaml_cli.cmx | $(BIN_BUILD)
 $(BIN_BUILD)/xcamlc: $(CORE_CMXS) $(SRC_BUILD)/xcamlc_main.cmx | $(BIN_BUILD)
 	$(OCAMLOPT) $(OCAMLFLAGS) -o $@ $(LINK_LIBS) $(CORE_CMXS) $(SRC_BUILD)/xcamlc_main.cmx
 
-install: $(RUNTIME_BUILD)/xcaml_prelude.cmx $(BIN_BUILD)/xcaml $(BIN_BUILD)/xcamlc
+$(BIN_BUILD)/xcamlup: $(SRC_BUILD)/xcamlup_main.cmx | $(BIN_BUILD)
+	$(OCAMLOPT) $(OCAMLFLAGS) -o $@ $(UNIX_DIR)/unix.cmxa $(SRC_BUILD)/xcamlup_main.cmx
+
+install: $(RUNTIME_BUILD)/xcaml_prelude.cmx $(BIN_BUILD)/xcaml $(BIN_BUILD)/xcamlc $(BIN_BUILD)/xcamlup
 	mkdir -p $(INSTALL)/bin $(INSTALL)/lib/xcaml
 	cp $(BIN_BUILD)/xcaml $(INSTALL)/bin/xcaml
 	cp $(BIN_BUILD)/xcamlc $(INSTALL)/bin/xcamlc
+	cp $(BIN_BUILD)/xcamlup $(INSTALL)/bin/xcamlup
 	cp $(RUNTIME_BUILD)/xcaml_prelude.cmi $(RUNTIME_BUILD)/xcaml_prelude.cmx $(RUNTIME_BUILD)/xcaml_prelude.o $(INSTALL)/lib/xcaml/
 
 test: all

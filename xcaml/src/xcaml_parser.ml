@@ -242,6 +242,15 @@ and parse_pattern_atom st : pattern =
   | INT s ->
       ignore (advance st);
       mk_pat (Pat_lit (Lit_int s)) lt.loc
+  | INT64 s ->
+      ignore (advance st);
+      mk_pat (Pat_lit (Lit_int64 s)) lt.loc
+  | UINT64 s ->
+      ignore (advance st);
+      mk_pat (Pat_lit (Lit_uint64 s)) lt.loc
+  | UINT32 s ->
+      ignore (advance st);
+      mk_pat (Pat_lit (Lit_uint32 s)) lt.loc
   | MINUS ->
       ignore (advance st);
       let next = peek st in
@@ -249,6 +258,9 @@ and parse_pattern_atom st : pattern =
       | INT s ->
           ignore (advance st);
           mk_pat (Pat_lit (Lit_int ("-" ^ s))) (span_merge lt.loc next.loc)
+      | INT64 s ->
+          ignore (advance st);
+          mk_pat (Pat_lit (Lit_int64 ("-" ^ s))) (span_merge lt.loc next.loc)
       | FLOAT s ->
           ignore (advance st);
           mk_pat (Pat_lit (Lit_float ("-" ^ s))) (span_merge lt.loc next.loc)
@@ -573,6 +585,9 @@ and parse_primary ~allow_record st : expr =
   let lt = peek st in
   match lt.tok with
   | INT s -> ignore (advance st); mk_exp (Exp_lit (Lit_int s)) lt.loc
+  | INT64 s -> ignore (advance st); mk_exp (Exp_lit (Lit_int64 s)) lt.loc
+  | UINT64 s -> ignore (advance st); mk_exp (Exp_lit (Lit_uint64 s)) lt.loc
+  | UINT32 s -> ignore (advance st); mk_exp (Exp_lit (Lit_uint32 s)) lt.loc
   | FLOAT s -> ignore (advance st); mk_exp (Exp_lit (Lit_float s)) lt.loc
   | STRING s -> ignore (advance st); mk_exp (Exp_lit (Lit_string s)) lt.loc
   | CHAR c -> ignore (advance st); mk_exp (Exp_lit (Lit_char c)) lt.loc
@@ -642,6 +657,7 @@ and parse_primary ~allow_record st : expr =
         parse_block st
   | KW_if -> parse_if st
   | KW_match -> parse_match st
+  | KW_handle -> parse_handle st
   | KW_while -> parse_while st
   | _ ->
       add_error st lt.loc
@@ -728,7 +744,7 @@ and parse_block st : expr =
           end else begin
             (* Block-ended expressions (if, match, while, block) don't strictly need `;` before another statement *)
             match e.exp_desc with
-            | Exp_if _ | Exp_match _ | Exp_while _ | Exp_block _ ->
+            | Exp_if _ | Exp_match _ | Exp_handle _ | Exp_while _ | Exp_block _ ->
                 stmts := mk_stmt (Stmt_expr e) e.exp_loc :: !stmts
             | _ ->
                 add_error st (peek st).loc
@@ -788,6 +804,54 @@ and parse_match st : expr =
   done;
   let rb = expect_closing st RBRACE "'}'" lb.loc "'{'" in
   mk_exp (Exp_match (scrut, List.rev !arms)) (span_merge m_tok.loc rb.loc)
+
+and parse_handle st : expr =
+  let h_tok = expect st KW_handle "'handle'" in
+  let body_expr = parse_expr ~allow_record:false st in
+  let lb = expect st LBRACE "'{'" in
+  let arms = ref [] in
+  while (peek st).tok <> RBRACE && (peek st).tok <> EOF do
+    if (peek st).tok = KW_effect then begin
+      let eff_tok = advance st in
+      let eff_pat = parse_pattern st in
+      ignore (expect st COMMA "',' before continuation parameter");
+      let k_ident = expect_lident st "continuation parameter name (e.g. 'k')" in
+      ignore (expect st FATARROW "'=>'");
+      let arm_body = parse_expr st in
+      let he_loc = span_merge eff_tok.loc arm_body.exp_loc in
+      arms := Harm_effect { he_pat = eff_pat; he_k = k_ident; he_body = arm_body; he_loc } :: !arms;
+      if (peek st).tok = COMMA then ignore (advance st)
+      else if (peek st).tok <> RBRACE then begin
+        match arm_body.exp_desc with
+        | Exp_block _ | Exp_if _ | Exp_match _ | Exp_handle _ -> ()
+        | _ ->
+            add_error st (peek st).loc ~help:"separate handle arms with ','"
+              (Printf.sprintf "expected ',' or '}' after handle arm, found %s" (string_of_token (peek st).tok));
+            raise Parse_abort
+      end
+    end else begin
+      let pat = parse_pattern st in
+      let guard =
+        if (peek st).tok = KW_if then (ignore (advance st); Some (parse_expr st))
+        else None
+      in
+      ignore (expect st FATARROW "'=>'");
+      let arm_body = parse_expr st in
+      let arm_loc = span_merge pat.pat_loc arm_body.exp_loc in
+      arms := Harm_value { arm_pat = pat; arm_guard = guard; arm_body; arm_loc } :: !arms;
+      if (peek st).tok = COMMA then ignore (advance st)
+      else if (peek st).tok <> RBRACE then begin
+        match arm_body.exp_desc with
+        | Exp_block _ | Exp_if _ | Exp_match _ | Exp_handle _ -> ()
+        | _ ->
+            add_error st (peek st).loc ~help:"separate handle arms with ','"
+              (Printf.sprintf "expected ',' or '}' after handle arm, found %s" (string_of_token (peek st).tok));
+            raise Parse_abort
+      end
+    end
+  done;
+  let rb = expect_closing st RBRACE "'}'" lb.loc "'{'" in
+  mk_exp (Exp_handle (body_expr, List.rev !arms)) (span_merge h_tok.loc rb.loc)
 
 and parse_while st : expr =
   let w_tok = expect st KW_while "'while'" in
@@ -963,10 +1027,36 @@ let parse_top_let st vis start_loc : top_let_decl =
   { tl_vis = vis; tl_pat = pat; tl_ty = ty; tl_rhs = rhs;
     tl_loc = span_merge start_loc semi.loc }
 
+let parse_effect_decl st vis start_loc : effect_decl =
+  ignore (expect st KW_effect "'effect'");
+  let eff_name = expect_uident st "effect constructor name" in
+  let eff_args =
+    if (peek st).tok = LPAREN then begin
+      let lp = advance st in
+      let args = ref [] in
+      if (peek st).tok <> RPAREN then begin
+        let cont = ref true in
+        while !cont do
+          args := parse_type st :: !args;
+          if (peek st).tok = COMMA then begin
+            ignore (advance st);
+            if (peek st).tok = RPAREN then cont := false
+          end else cont := false
+        done
+      end;
+      ignore (expect_closing st RPAREN "')'" lp.loc "'('");
+      List.rev !args
+    end else []
+  in
+  ignore (expect st ARROW "'->'");
+  let eff_ret = parse_type st in
+  let semi = expect st SEMI "';'" in
+  { eff_vis = vis; eff_name; eff_args; eff_ret; eff_loc = span_merge start_loc semi.loc }
+
 let recover_top_level st =
   ignore (advance st);
   while match (peek st).tok with
-    | KW_use | KW_pub | KW_fn | KW_type | KW_let | HASH | EOF -> false
+    | KW_use | KW_pub | KW_fn | KW_type | KW_effect | KW_let | HASH | EOF -> false
     | _ -> true
   do
     ignore (advance st)
@@ -997,6 +1087,10 @@ let parse_program ~file src : program * lex_error list * parse_error list =
               if attrs <> [] then
                 add_error st (List.hd attrs).attr_loc "attributes on type declarations are not supported yet";
               items := Item_type (parse_type_decl st vis start_loc) :: !items
+          | KW_effect ->
+              if attrs <> [] then
+                add_error st (List.hd attrs).attr_loc "attributes on effect declarations are not supported yet";
+              items := Item_effect (parse_effect_decl st vis start_loc) :: !items
           | KW_let ->
               if attrs <> [] then
                 add_error st (List.hd attrs).attr_loc "attributes on let bindings are not supported yet";

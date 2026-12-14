@@ -22,24 +22,29 @@ USAGE:
     xcaml <command> [options]
 
 PROJECT COMMANDS:
-    new <name>              Create a new XCaml project in directory <name>
-    init                    Initialize a new XCaml project in the current directory
-    build [--release]       Compile the current project to a native executable
-    run [--release]         Build and run the current project
-    check [file.xc]         Typecheck the project (or a single .xc file) without linking
-    test                    Compile and execute all #[test] functions in the project
-    fmt [--check] [files]   Format XCaml source files canonically
+    new [--lib] <name>           Create a new XCaml binary (or --lib) project
+    init [--lib]                 Initialize a new XCaml project in the current directory
+    build [--release]            Compile the project (supports --bin <name>, --example <name>)
+    run [--release]              Build and run the project (or --bin <name> / --example <name>)
+    check [file.xc]              Typecheck the project (or a single .xc file) without linking
+    test                         Compile and execute all #[test] functions and tests/*.xc
+    fmt [--check] [files]        Format XCaml source files canonically (preserving comments)
+    lint [--deny-warnings]       Run compiler warnings and Clippy-style static lints
+    fix [--dry-run]              Automatically apply machine-applicable compiler & lint fixes
 
 DIAGNOSTICS & AI-AGENT TOOLING:
-    explain <CODE>          Display detailed documentation for an error code (e.g. E0012)
-    type-of <file>:<l>:<c>  Print the inferred XCaml type at the given source position
-    symbols <file>          List top-level functions, types, and bindings in a file
+    explain <CODE>               Display detailed documentation for an error/lint code (e.g. E0012, L0001)
+    type-of <file>:<l>:<c>       Print the inferred XCaml type at the given source position
+    symbols <file>               List top-level functions, types, and bindings in a file
 
 GLOBAL FLAGS:
-    --json                  Emit deterministic JSON output (supported by check, build, test, type-of, symbols)
-    --release               Build with native speed optimizations enabled
-    --version, -V           Print XCaml version information
-    --help, -h              Print this help message
+    --json                       Emit deterministic JSON output
+    --release                    Build with native speed optimizations enabled
+    --bin <name>                 Target a specific binary under src/bin/<name>.xc
+    --example <name>             Target a specific example under examples/<name>.xc
+    --deny-warnings              Exit non-zero if any warnings or lints are emitted
+    --version, -V                Print XCaml version information
+    --help, -h                   Print this help message
 |}
 
 let print_diags ~json ~ok diags =
@@ -54,7 +59,7 @@ let write_file path content =
   output_string oc content;
   close_out oc
 
-let scaffold_project ~dir ~name =
+let scaffold_project ~is_lib ~dir ~name =
   let toml = Printf.sprintf
 {|[package]
 name = "%s"
@@ -64,7 +69,25 @@ edition = "2026"
 [dependencies]
 |} name
   in
-  let main_xc =
+  let gitignore = "target/\n" in
+  write_file (Filename.concat dir "xcaml.toml") toml;
+  write_file (Filename.concat dir ".gitignore") gitignore;
+  if is_lib then begin
+    let lib_xc =
+{|/// Adds two integers together.
+pub fn add(left: Int, right: Int) -> Int {
+    left + right
+}
+
+#[test]
+fn test_add() {
+    assert_eq(add(2, 2), 4);
+}
+|}
+    in
+    write_file (Filename.concat dir "src/lib.xc") lib_xc
+  end else begin
+    let main_xc =
 {|fn greet(name: String) -> String {
     "Hello, " ++ name ++ "!"
 }
@@ -78,11 +101,9 @@ fn test_greet() {
     assert_eq(greet("world"), "Hello, world!");
 }
 |}
-  in
-  let gitignore = "target/\n" in
-  write_file (Filename.concat dir "xcaml.toml") toml;
-  write_file (Filename.concat dir "src/main.xc") main_xc;
-  write_file (Filename.concat dir ".gitignore") gitignore
+    in
+    write_file (Filename.concat dir "src/main.xc") main_xc
+  end
 
 let make_opts ~release ~build_dir : Xcaml_compiler.compile_options =
   let stdlib_dir, prelude_dir = Xcaml_compiler.resolve_runtime_dirs () in
@@ -102,36 +123,45 @@ let require_manifest ~json () =
           print_diags ~json ~ok:false [d];
           exit 1
 
-let cmd_new args =
+let collect_all_project_xc_files (m : Xcaml_module.manifest) =
+  let src_dir = Filename.concat m.root_dir "src" in
+  let lib_and_mods = List.map snd (Xcaml_module.discover_xc_files ~src_dir) in
+  let bins = List.map snd (Xcaml_module.discover_extra_targets ~dir:(Filename.concat src_dir "bin")) in
+  let examples = List.map snd (Xcaml_module.discover_extra_targets ~dir:(Filename.concat m.root_dir "examples")) in
+  let tests = List.map snd (Xcaml_module.discover_extra_targets ~dir:(Filename.concat m.root_dir "tests")) in
+  lib_and_mods @ bins @ examples @ tests
+
+let cmd_new ~is_lib args =
   match args with
   | [name] ->
       if Sys.file_exists name then begin
         prerr_endline (Printf.sprintf "error: destination '%s' already exists" name);
         exit 1
       end;
-      scaffold_project ~dir:name ~name:(Filename.basename name);
-      Printf.printf "Created XCaml project `%s`\n" name;
-      Printf.printf "Run:\n  cd %s && xcaml run\n" name
+      scaffold_project ~is_lib ~dir:name ~name:(Filename.basename name);
+      Printf.printf "Created XCaml %s project `%s`\n" (if is_lib then "library" else "binary") name;
+      if is_lib then Printf.printf "Run:\n  cd %s && xcaml test\n" name
+      else Printf.printf "Run:\n  cd %s && xcaml run\n" name
   | _ ->
-      prerr_endline "usage: xcaml new <project-name>";
+      prerr_endline "usage: xcaml new [--lib] <project-name>";
       exit 2
 
-let cmd_init () =
+let cmd_init ~is_lib () =
   let cwd = Sys.getcwd () in
   let name = Filename.basename cwd in
   if Sys.file_exists (Filename.concat cwd "xcaml.toml") then begin
     prerr_endline "error: xcaml.toml already exists in this directory";
     exit 1
   end;
-  scaffold_project ~dir:cwd ~name;
-  Printf.printf "Initialized XCaml project `%s`\n" name
+  scaffold_project ~is_lib ~dir:cwd ~name;
+  Printf.printf "Initialized XCaml %s project `%s`\n" (if is_lib then "library" else "binary") name
 
-let cmd_build ~release ~json =
+let cmd_build ~release ~json ~bin_target ~example_target =
   let m = require_manifest ~json () in
   let profile = if release then "release" else "debug" in
   let build_dir = Filename.concat m.root_dir (Filename.concat "target" profile) in
   let opts = make_opts ~release ~build_dir in
-  match Xcaml_compiler.compile_project ~opts ~manifest:m ~check_only:false with
+  match Xcaml_compiler.compile_project ?bin_target ?example_target ~opts ~manifest:m ~check_only:false () with
   | Error ds ->
       print_diags ~json ~ok:false ds;
       exit 1
@@ -149,24 +179,24 @@ let cmd_build ~release ~json =
          | None -> Printf.printf "Finished %s library build: %s\n" profile m.pkg_name)
       end
 
-let cmd_run ~release =
+let cmd_run ~release ~bin_target ~example_target =
   let m = require_manifest ~json:false () in
   let profile = if release then "release" else "debug" in
   let build_dir = Filename.concat m.root_dir (Filename.concat "target" profile) in
   let opts = make_opts ~release ~build_dir in
-  match Xcaml_compiler.compile_project ~opts ~manifest:m ~check_only:false with
+  match Xcaml_compiler.compile_project ?bin_target ?example_target ~opts ~manifest:m ~check_only:false () with
   | Error ds ->
       print_diags ~json:false ~ok:false ds;
       exit 1
   | Ok (None, _) ->
-      prerr_endline "error: project has no `src/main.xc` binary target to run";
+      prerr_endline "error: no runnable binary target found (add `src/main.xc` or pass `--bin <name>` / `--example <name>`)";
       exit 1
   | Ok (Some exe_path, warns) ->
       List.iter (fun w -> prerr_string (Xcaml_diag.render_human w)) warns;
       let status = Sys.command (Filename.quote exe_path) in
       exit status
 
-let cmd_check ~json files =
+let cmd_check ~json ~deny_warnings files =
   match files with
   | [single_file] ->
       let tmp = Filename.concat (Filename.get_temp_dir_name ()) "xcaml_check_build" in
@@ -176,24 +206,123 @@ let cmd_check ~json files =
           print_diags ~json ~ok:false ds;
           exit 1
       | Ok (_, warns) ->
-          print_diags ~json ~ok:true warns;
-          if not json then Printf.printf "Checked %s: ok\n" single_file
+          let ok = not (deny_warnings && warns <> []) in
+          print_diags ~json ~ok warns;
+          if not json && ok then Printf.printf "Checked %s: ok\n" single_file;
+          if not ok then exit 1
       end
   | [] ->
       let m = require_manifest ~json () in
       let build_dir = Filename.concat m.root_dir "target/check" in
       let opts = make_opts ~release:false ~build_dir in
-      begin match Xcaml_compiler.compile_project ~opts ~manifest:m ~check_only:true with
+      begin match Xcaml_compiler.compile_project ~opts ~manifest:m ~check_only:true () with
       | Error ds ->
           print_diags ~json ~ok:false ds;
           exit 1
       | Ok (_, warns) ->
-          print_diags ~json ~ok:true warns;
-          if not json then Printf.printf "Checked %s: ok\n" m.pkg_name
+          let ok = not (deny_warnings && warns <> []) in
+          print_diags ~json ~ok warns;
+          if not json && ok then Printf.printf "Checked %s: ok\n" m.pkg_name;
+          if not ok then exit 1
       end
   | _ ->
-      prerr_endline "usage: xcaml check [--json] [file.xc]";
+      prerr_endline "usage: xcaml check [--json] [--deny-warnings] [file.xc]";
       exit 2
+
+let collect_lint_diagnostics ~json files : (Xcaml_diag.t list, Xcaml_diag.t list) result =
+  let lint_file f =
+    let src = Xcaml_module.read_file f in
+    Xcaml_diag.register_source ~file:f src;
+    let prog, lex_errs, parse_errs = Xcaml_parser.parse_program ~file:f src in
+    let fdiags = List.map Xcaml_diag.of_lex_error lex_errs @ List.map Xcaml_diag.of_parse_error parse_errs in
+    if fdiags <> [] then Error fdiags
+    else Ok (Xcaml_lint.lint_program ~src prog)
+  in
+  match files with
+  | [single_file] ->
+      let tmp = Filename.concat (Filename.get_temp_dir_name ()) "xcaml_lint_build" in
+      let opts = make_opts ~release:false ~build_dir:tmp in
+      begin match Xcaml_compiler.compile_single_file ~opts ~check_only:true ~source_file:single_file ~output_exe:None with
+      | Error ds -> Error ds
+      | Ok (_, warns) ->
+          match lint_file single_file with
+          | Error ds -> Error ds
+          | Ok lints -> Ok (warns @ lints)
+      end
+  | [] ->
+      let m = require_manifest ~json () in
+      let build_dir = Filename.concat m.root_dir "target/check" in
+      let opts = make_opts ~release:false ~build_dir in
+      begin match Xcaml_compiler.compile_project ~opts ~manifest:m ~check_only:true () with
+      | Error ds -> Error ds
+      | Ok (_, warns) ->
+          let all_files = collect_all_project_xc_files m in
+          let lints = ref [] in
+          let err = ref None in
+          List.iter (fun f ->
+            if !err = None then
+              match lint_file f with
+              | Error ds -> err := Some ds
+              | Ok ls -> lints := !lints @ ls
+          ) all_files;
+          match !err with
+          | Some ds -> Error ds
+          | None -> Ok (warns @ !lints)
+      end
+  | many ->
+      let all = ref [] in
+      let err = ref None in
+      List.iter (fun f ->
+        if !err = None then
+          match lint_file f with
+          | Error ds -> err := Some ds
+          | Ok ls -> all := !all @ ls
+      ) many;
+      match !err with
+      | Some ds -> Error ds
+      | None -> Ok !all
+
+let cmd_lint ~json ~deny_warnings files =
+  match collect_lint_diagnostics ~json files with
+  | Error ds ->
+      print_diags ~json ~ok:false ds;
+      exit 1
+  | Ok diags ->
+      let ok = not (deny_warnings && diags <> []) in
+      print_diags ~json ~ok diags;
+      if not json then begin
+        if diags = [] then Printf.printf "Lint clean: 0 warnings\n"
+        else Printf.eprintf "Found %d lint/warning diagnostic%s\n" (List.length diags) (if List.length diags = 1 then "" else "s")
+      end;
+      if not ok then exit 1
+
+let cmd_fix ~json ~dry_run files =
+  match collect_lint_diagnostics ~json files with
+  | Error ds ->
+      print_diags ~json ~ok:false ds;
+      exit 1
+  | Ok diags ->
+      let applied = Xcaml_lint.apply_fixes ~dry_run diags in
+      let total = List.fold_left (fun acc (_, n) -> acc + n) 0 applied in
+      if json then begin
+        let files_json =
+          List.map (fun (f, n) ->
+            Printf.sprintf "{\"file\":%s,\"fixes_applied\":%d}" (Xcaml_diag.json_escape f) n
+          ) applied
+        in
+        Printf.printf "{\"schema_version\":1,\"ok\":true,\"dry_run\":%b,\"total_fixes\":%d,\"files\":[%s]}\n"
+          dry_run total (String.concat "," files_json)
+      end else begin
+        if total = 0 then
+          Printf.printf "No machine-applicable fixes to apply.\n"
+        else begin
+          List.iter (fun (f, n) ->
+            Printf.printf "%s %d fix%s in %s\n"
+              (if dry_run then "Would apply" else "Fixed")
+              n (if n = 1 then "" else "es") f
+          ) applied
+        end
+      end
 
 let cmd_test ~json =
   let m = require_manifest ~json () in
@@ -249,8 +378,10 @@ let cmd_fmt ~check_only files =
     else
       match Xcaml_module.find_project_root (Sys.getcwd ()) with
       | Some p ->
-          let src_dir = Filename.concat (Filename.dirname p) "src" in
-          List.map snd (Xcaml_module.discover_xc_files ~src_dir)
+          begin match Xcaml_module.parse_manifest p with
+          | Ok m -> collect_all_project_xc_files m
+          | Error _ -> []
+          end
       | None ->
           prerr_endline "usage: xcaml fmt [--check] [file.xc ...]";
           exit 2
@@ -289,7 +420,6 @@ let cmd_explain args =
       exit 2
 
 let parse_pos_spec s =
-  (* Parses `path/to/file.xc:line:col` from the right so Windows/Unix paths with colons work *)
   match String.rindex_opt s ':' with
   | None -> None
   | Some i2 ->
@@ -367,22 +497,36 @@ let () =
   let json = ref false in
   let release = ref false in
   let check_fmt = ref false in
+  let is_lib = ref false in
+  let deny_warnings = ref false in
+  let dry_run = ref false in
+  let bin_target = ref None in
+  let example_target = ref None in
   let positional = ref [] in
-  List.iter (function
-    | "--json" -> json := true
-    | "--release" -> release := true
-    | "--check" -> check_fmt := true
-    | "-V" | "--version" -> print_endline version_string; exit 0
-    | "-h" | "--help" -> print_help (); exit 0
-    | arg -> positional := arg :: !positional
-  ) raw_args;
+  let rec parse = function
+    | [] -> ()
+    | "--json" :: rest -> json := true; parse rest
+    | "--release" :: rest -> release := true; parse rest
+    | "--check" :: rest -> check_fmt := true; parse rest
+    | "--lib" :: rest -> is_lib := true; parse rest
+    | "--deny-warnings" :: rest -> deny_warnings := true; parse rest
+    | "--dry-run" :: rest -> dry_run := true; parse rest
+    | "--bin" :: name :: rest -> bin_target := Some name; parse rest
+    | "--example" :: name :: rest -> example_target := Some name; parse rest
+    | ("-V" | "--version") :: _ -> print_endline version_string; exit 0
+    | ("-h" | "--help") :: _ -> print_help (); exit 0
+    | arg :: rest -> positional := arg :: !positional; parse rest
+  in
+  parse raw_args;
   match List.rev !positional with
   | [] -> print_help ()
-  | "new" :: rest -> cmd_new rest
-  | "init" :: _ -> cmd_init ()
-  | "build" :: _ -> cmd_build ~release:!release ~json:!json
-  | "run" :: _ -> cmd_run ~release:!release
-  | "check" :: rest -> cmd_check ~json:!json rest
+  | "new" :: rest -> cmd_new ~is_lib:!is_lib rest
+  | "init" :: _ -> cmd_init ~is_lib:!is_lib ()
+  | "build" :: _ -> cmd_build ~release:!release ~json:!json ~bin_target:!bin_target ~example_target:!example_target
+  | "run" :: _ -> cmd_run ~release:!release ~bin_target:!bin_target ~example_target:!example_target
+  | "check" :: rest -> cmd_check ~json:!json ~deny_warnings:!deny_warnings rest
+  | "lint" :: rest -> cmd_lint ~json:!json ~deny_warnings:!deny_warnings rest
+  | "fix" :: rest -> cmd_fix ~json:!json ~dry_run:!dry_run rest
   | "test" :: _ -> cmd_test ~json:!json
   | "fmt" :: rest -> cmd_fmt ~check_only:!check_fmt rest
   | "explain" :: rest -> cmd_explain rest

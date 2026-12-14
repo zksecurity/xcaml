@@ -133,6 +133,15 @@ let rec collect_param_constraints (param_map : (string, param_info) Hashtbl.t) (
         Option.iter (collect_param_constraints param_map) a.arm_guard;
         collect_param_constraints param_map a.arm_body
       ) arms
+  | Exp_handle (body, arms) ->
+      collect_param_constraints param_map body;
+      List.iter (function
+        | Harm_value a ->
+            Option.iter (collect_param_constraints param_map) a.arm_guard;
+            collect_param_constraints param_map a.arm_body
+        | Harm_effect h ->
+            collect_param_constraints param_map h.he_body
+      ) arms
   | Exp_while (c, b) ->
       record_if_param c "must be Bool because it is used as a 'while' condition" c.exp_loc;
       collect_param_constraints param_map c;
@@ -181,6 +190,12 @@ let rec index_expr idx (e : expr) =
   | Exp_match (s, arms) ->
       index_expr idx s;
       List.iter (fun a -> Option.iter (index_expr idx) a.arm_guard; index_expr idx a.arm_body) arms
+  | Exp_handle (b, arms) ->
+      index_expr idx b;
+      List.iter (function
+        | Harm_value a -> Option.iter (index_expr idx) a.arm_guard; index_expr idx a.arm_body
+        | Harm_effect h -> index_expr idx h.he_body
+      ) arms
   | Exp_while (c, b) -> index_expr idx c; index_expr idx b
   | Exp_unary (_, sub) | Exp_field (sub, _) | Exp_annot (sub, _) -> index_expr idx sub
   | Exp_binary (_, l, r) -> index_expr idx l; index_expr idx r
@@ -221,7 +236,7 @@ let index_program (prog : program) : index =
   List.iter (function
     | Item_fn f -> index_fn idx f
     | Item_let l -> index_expr idx l.tl_rhs
-    | Item_use _ | Item_type _ -> ()
+    | Item_use _ | Item_type _ | Item_effect _ -> ()
   ) prog.prog_items;
   idx
 

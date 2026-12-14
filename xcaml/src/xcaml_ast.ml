@@ -45,6 +45,9 @@ and type_expr_desc =
 
 type literal =
   | Lit_int of string
+  | Lit_int64 of string
+  | Lit_uint64 of string
+  | Lit_uint32 of string
   | Lit_float of string
   | Lit_string of string
   | Lit_char of char
@@ -101,6 +104,7 @@ and expr_desc =
   | Exp_block of stmt list * expr option
   | Exp_if of expr * expr * expr option
   | Exp_match of expr * match_arm list
+  | Exp_handle of expr * handle_arm list
   | Exp_while of expr * expr
   | Exp_closure of param list * type_expr option * expr
   | Exp_tuple of expr list
@@ -132,6 +136,15 @@ and match_arm = {
   arm_body : expr;
   arm_loc : Location.t;
 }
+
+and handle_arm =
+  | Harm_value of match_arm
+  | Harm_effect of {
+      he_pat : pattern;
+      he_k : string located;
+      he_body : expr;
+      he_loc : Location.t;
+    }
 
 and fn_decl = {
   fn_vis : visibility;
@@ -187,9 +200,18 @@ type top_let_decl = {
   tl_loc : Location.t;
 }
 
+type effect_decl = {
+  eff_vis : visibility;
+  eff_name : string located;
+  eff_args : type_expr list;
+  eff_ret : type_expr;
+  eff_loc : Location.t;
+}
+
 type top_item =
   | Item_use of use_decl
   | Item_type of type_decl
+  | Item_effect of effect_decl
   | Item_fn of fn_decl
   | Item_let of top_let_decl
 

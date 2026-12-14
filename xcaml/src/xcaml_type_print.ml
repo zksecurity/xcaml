@@ -67,6 +67,8 @@ let format_type_path (p : Path.t) : string =
     | "bytes" -> "Bytes"
     | "int64" -> "Int64"
     | "int32" -> "Int32"
+    | "xc_uint64" -> "UInt64"
+    | "xc_uint32" -> "UInt32"
     | "list" -> "List"
     | "array" -> "Array"
     | "option" | "xc_option" -> "Option"

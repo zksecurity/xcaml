@@ -21,9 +21,10 @@ This roadmap tracks progress against the bootstrap milestones defined for XCaml.
 - [x] Integers, floats, booleans, strings, chars, lists, tuples, records, functional record update (`{ ...r, f: v }`), mutable record fields
 - [x] Algebraic data types (variants with payloads), generic type parameters `<T, E>`, exhaustive pattern matching with guards
 - [x] In-process native compilation via OCaml `Typemod` + `Optcompile` + `Asmlink` producing standalone native executables
-- [ ] Effect handlers surface syntax (`effect`, `perform`, `handle`)
+- [x] Effect handlers surface syntax (`effect`, `perform`, `handle`, `continue`) lowered directly to OCaml 5.5 native effects
+- [x] Multicore concurrency (`std::sync::{spawn, join, atomic_*, mutex_*}`) backed by OCaml 5.5 `Domain`, `Atomic`, `Mutex`
+- [x] Unified arithmetic (`+`, `-`, `*`, `/`, `%`, comparisons) across `Int`, `Float`, `Int64`, `UInt64`, `UInt32` + safe conversions (`std::convert`)
 - [ ] First-class functors with ergonomic XCaml syntax
-- [ ] Unified arithmetic / predictable integer types (`Int64`, `UInt64`, `UInt32`) — future RFCs
 
 ## Milestone 2 — First-Class Compiler Diagnostics (In Progress / v0.1 Core Implemented)
 
@@ -45,20 +46,23 @@ This roadmap tracks progress against the bootstrap milestones defined for XCaml.
 - [x] Explicit `use crate::...` and `use std::...` imports
 - [x] Automatic topological dependency ordering & circular module dependency diagnostics (`E0030`)
 - [x] Private-by-default visibility with `pub` export enforcement (`E0020`) and no mandatory `.mli` files
-- [x] Library + executable target support
+- [x] Library (`src/lib.xc` crate root) + executable (`src/main.xc`, `src/bin/*.xc`) + `examples/*.xc` + `tests/*.xc` Cargo conventions
 - [ ] Nested package workspaces and external dependency crates
 
-## Milestone 4 — Developer Experience & Unified CLI (In Progress / v0.1 Core Implemented)
+## Milestone 4 — Developer Experience & Unified CLI (Completed Core)
 
-- [x] `xcaml new <name>` / `xcaml init`
-- [x] `xcaml build` / `xcaml build --release`
-- [x] `xcaml run`
-- [x] `xcaml check` (with `--json`)
-- [x] `xcaml test` (discovers `#[test]` functions, compiles & runs native test harness, supports `--json`)
-- [x] `xcaml fmt` (canonical formatter)
-- [x] `xcaml explain <code>`
+- [x] `xcamlup` toolchain manager (`show`, `default`, `toolchain link/install/list/uninstall`, `override set/unset`, `xcaml-toolchain.toml`, `scripts/install.sh`)
+- [x] `xcaml new [--lib] <name>` / `xcaml init [--lib]`
+- [x] `xcaml build [--release] [--bin] [--example]`
+- [x] `xcaml run [--release] [--bin] [--example]`
+- [x] `xcaml check [--deny-warnings] [--json]`
+- [x] `xcaml test [--json]` (discovers `#[test]` functions and `tests/*.xc`)
+- [x] `xcaml fmt [--check]` (canonical comment-preserving formatter)
+- [x] `xcaml lint [--deny-warnings] [--json]` & `xcaml fix [--dry-run] [--json]` (Clippy-style lints `L0001`–`L0008` + machine-applicable fixes)
+- [x] `xcaml explain <code>` (supports `E*`, `W*`, and `L*` codes)
 - [x] AI-agent semantic commands: `xcaml type-of <file>:<line>:<col>`, `xcaml symbols <file>`
-- [ ] `xcaml fix`, `xcaml lint`, `xcaml doc`, `xcaml bench`, `xcaml repl`
+- [x] Landing website (`website/index.html`) + GitHub Pages & Release packaging workflows
+- [ ] `xcaml doc`, `xcaml bench`, `xcaml repl`
 
 ## Milestone 5 — Ecosystem (Planned)
 

@@ -16,11 +16,14 @@ type token =
   (* Keywords *)
   | KW_use | KW_pub | KW_fn | KW_type | KW_let | KW_mut
   | KW_if | KW_else | KW_match | KW_while | KW_true | KW_false
-  | KW_as | KW_crate | KW_std
+  | KW_as | KW_crate | KW_std | KW_effect | KW_handle
   (* Identifiers & literals *)
   | LIDENT of string
   | UIDENT of string
   | INT of string
+  | INT64 of string
+  | UINT64 of string
+  | UINT32 of string
   | FLOAT of string
   | STRING of string
   | CHAR of char
@@ -56,9 +59,13 @@ let string_of_token = function
   | KW_if -> "'if'" | KW_else -> "'else'" | KW_match -> "'match'"
   | KW_while -> "'while'" | KW_true -> "'true'" | KW_false -> "'false'"
   | KW_as -> "'as'" | KW_crate -> "'crate'" | KW_std -> "'std'"
+  | KW_effect -> "'effect'" | KW_handle -> "'handle'"
   | LIDENT s -> Printf.sprintf "identifier '%s'" s
   | UIDENT s -> Printf.sprintf "type/constructor '%s'" s
   | INT s -> Printf.sprintf "integer '%s'" s
+  | INT64 s -> Printf.sprintf "Int64 '%si64'" s
+  | UINT64 s -> Printf.sprintf "UInt64 '%su64'" s
+  | UINT32 s -> Printf.sprintf "UInt32 '%su32'" s
   | FLOAT s -> Printf.sprintf "float '%s'" s
   | STRING _ -> "string literal"
   | CHAR _ -> "character literal"
@@ -93,7 +100,15 @@ let keyword_of_string = function
   | "as" -> Some KW_as
   | "crate" -> Some KW_crate
   | "std" -> Some KW_std
+  | "effect" -> Some KW_effect
+  | "handle" -> Some KW_handle
   | _ -> None
+
+type comment = {
+  comm_line : int;
+  comm_end_line : int;
+  comm_text : string;
+}
 
 type state = {
   file : string;
@@ -103,6 +118,7 @@ type state = {
   mutable line : int;
   mutable bol : int;
   mutable errors : lex_error list;
+  mutable comments : comment list;
 }
 
 let current_pos st : Lexing.position =
@@ -146,13 +162,19 @@ let skip_ws_and_comments st =
     | Some (' ' | '\t' | '\r' | '\n') ->
         advance st; loop ()
     | Some '/' when peek_at st 1 = Some '/' ->
+        let start_pos = st.pos in
+        let start_line = st.line in
         advance st; advance st;
         while match peek st with Some c when c <> '\n' -> true | _ -> false do
           advance st
         done;
+        let text = String.sub st.src start_pos (st.pos - start_pos) in
+        st.comments <- { comm_line = start_line; comm_end_line = st.line; comm_text = text } :: st.comments;
         loop ()
     | Some '/' when peek_at st 1 = Some '*' ->
         let start_p = current_pos st in
+        let start_pos = st.pos in
+        let start_line = st.line in
         advance st; advance st;
         let depth = ref 1 in
         while !depth > 0 && st.pos < st.len do
@@ -161,6 +183,8 @@ let skip_ws_and_comments st =
           | Some '*', Some '/' -> advance st; advance st; decr depth
           | _ -> advance st
         done;
+        let text = String.sub st.src start_pos (st.pos - start_pos) in
+        st.comments <- { comm_line = start_line; comm_end_line = st.line; comm_text = text } :: st.comments;
         if !depth > 0 then
           add_error st start_p (current_pos st)
             ~help:"close the block comment with '*/'"
@@ -241,6 +265,13 @@ let lex_char st start_p =
   end;
   CHAR ch
 
+let read_int_suffix st raw =
+  match peek st, peek_at st 1, peek_at st 2 with
+  | Some 'i', Some '6', Some '4' -> advance st; advance st; advance st; INT64 raw
+  | Some 'u', Some '6', Some '4' -> advance st; advance st; advance st; UINT64 raw
+  | Some 'u', Some '3', Some '2' -> advance st; advance st; advance st; UINT32 raw
+  | _ -> INT raw
+
 let lex_number st =
   let buf = Buffer.create 16 in
   let is_float = ref false in
@@ -251,7 +282,7 @@ let lex_number st =
       (match peek st with Some c -> Buffer.add_char buf c | None -> ());
       advance st
     done;
-    INT (Buffer.contents buf)
+    read_int_suffix st (Buffer.contents buf)
   end else if peek st = Some '0' && (peek_at st 1 = Some 'b' || peek_at st 1 = Some 'B') then begin
     Buffer.add_string buf "0b";
     advance st; advance st;
@@ -259,7 +290,7 @@ let lex_number st =
       (match peek st with Some c -> Buffer.add_char buf c | None -> ());
       advance st
     done;
-    INT (Buffer.contents buf)
+    read_int_suffix st (Buffer.contents buf)
   end else begin
     while match peek st with Some c when is_digit c || c = '_' -> true | _ -> false do
       (match peek st with Some c -> Buffer.add_char buf c | None -> ());
@@ -286,7 +317,8 @@ let lex_number st =
         advance st
       done
     end;
-    if !is_float then FLOAT (Buffer.contents buf) else INT (Buffer.contents buf)
+    if !is_float then FLOAT (Buffer.contents buf)
+    else read_int_suffix st (Buffer.contents buf)
   end
 
 let lex_ident st =
@@ -385,12 +417,16 @@ let next_token st : located_token =
         (Printf.sprintf "unexpected character '%c'" c);
       make (LIDENT "__error")
 
-let tokenize ~file src : located_token array * lex_error list =
-  let st = { file; src; len = String.length src; pos = 0; line = 1; bol = 0; errors = [] } in
+let tokenize_with_comments ~file src : located_token array * comment list * lex_error list =
+  let st = { file; src; len = String.length src; pos = 0; line = 1; bol = 0; errors = []; comments = [] } in
   let rec loop acc =
     let lt = next_token st in
     match lt.tok with
-    | EOF -> Array.of_list (List.rev (lt :: acc)), List.rev st.errors
+    | EOF -> Array.of_list (List.rev (lt :: acc)), List.rev st.comments, List.rev st.errors
     | _ -> loop (lt :: acc)
   in
   loop []
+
+let tokenize ~file src : located_token array * lex_error list =
+  let toks, _, errs = tokenize_with_comments ~file src in
+  toks, errs

@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 XCAML = ROOT / "_install" / "bin" / "xcaml"
 XCAMLC = ROOT / "_install" / "bin" / "xcamlc"
+XCAMLUP = ROOT / "_install" / "bin" / "xcamlup"
 SNAP_DIR = ROOT / "xcaml" / "tests" / "snapshots"
 TMP_ROOT = ROOT / "xcaml" / "tests" / "_tmp"
 
@@ -32,10 +33,11 @@ passed = 0
 failed = 0
 
 
-def run_cmd(args, cwd=None):
+def run_cmd(args, cwd=None, env=None):
     return subprocess.run(
         [str(a) for a in args],
         cwd=str(cwd) if cwd else None,
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -495,6 +497,219 @@ fn main() {
         ty_r = run_cmd([XCAML, "type-of", "--json", f"{ledger / 'src' / 'main.xc'}:6:9"])
         assert_eq(ty_r.returncode, 0, ty_r.stderr)
         assert_eq(json.loads(ty_r.stdout)["type"], "account::Account")
+
+    print("\n=== 5. Fixed-Width Ints, Unified Arithmetic, Effects & Multicore ===")
+
+    @test("e2e: unified arithmetic across Float, Int64, UInt64, UInt32 + std::convert")
+    def _():
+        out = compile_and_run_single("e2e_numerics", """
+use std::convert;
+use std::option;
+
+fn scale_vec(x: Float, y: Float, factor: Float) -> Float {
+    (x + y) * factor - 1.0
+}
+
+fn main() {
+    let f = scale_vec(1.5, 2.5, 3.0);
+    let i = 1000000000000i64 + 42i64;
+    let u64max = 0xFFFFFFFFFFFFFFFFu64;
+    let u64_half = u64max / 2u64;
+    let u32_val = 4000000000u32 / 4u32;
+    let ucmp = 5u64 < u64max && 10u32 < u32_val;
+    let safe_neg = option::is_none(convert::int_to_uint64(-1));
+    let safe_pos = option::is_some(convert::int_to_uint32(123));
+    println(
+        float_to_string(f) ++ "|" ++
+        int64_to_string(i) ++ "|" ++
+        uint64_to_string(u64_half) ++ "|" ++
+        uint32_to_string(u32_val) ++ "|" ++
+        bool_to_string(ucmp) ++ "|" ++
+        bool_to_string(safe_neg) ++ "|" ++
+        bool_to_string(safe_pos)
+    );
+}
+""")
+        assert_eq(out.strip(), "11.|1000000000042|9223372036854775807|1000000000|true|true|true")
+
+    @test("diag E0012: unified arithmetic still rejects mixed Int + Float")
+    def _():
+        check_single_error(
+            "diag_mixed_num",
+            "fn main() { let _ = 1 + 2.5; }\n",
+            "E0012",
+        )
+
+    @test("e2e: native OCaml 5.5 algebraic effects (effect, perform, handle, continue)")
+    def _():
+        out = compile_and_run_single("e2e_effects", """
+effect Ask() -> Int;
+effect Emit(String) -> Unit;
+
+fn run_pipeline() -> Int {
+    let base = perform(Ask());
+    perform(Emit("step1"));
+    let again = perform(Ask());
+    perform(Emit("step2"));
+    base + again
+}
+
+fn main() {
+    let res = handle run_pipeline() {
+        effect Ask(), k => continue(k, 21),
+        effect Emit(msg), k => {
+            print(msg ++ ":");
+            continue(k, ())
+        },
+    };
+    println_int(res);
+}
+""")
+        assert_eq(out.strip(), "step1:step2:42")
+
+    @test("e2e: native OCaml 5.5 multicore std::sync (Domain, Atomic, Mutex)")
+    def _():
+        out = compile_and_run_single("e2e_multicore", """
+use std::sync;
+
+fn main() {
+    let counter = sync::atomic_new(0);
+    let m = sync::mutex_new();
+    let d1 = sync::spawn(() => {
+        let _ = sync::atomic_fetch_add(counter, 15);
+        sync::mutex_protect(m, () => 100)
+    });
+    let d2 = sync::spawn(() => {
+        let _ = sync::atomic_fetch_add(counter, 25);
+        sync::mutex_protect(m, () => 200)
+    });
+    let r1 = sync::join(d1);
+    let r2 = sync::join(d2);
+    let total = r1 + r2 + sync::atomic_get(counter);
+    println_int(total);
+}
+""")
+        assert_eq(out.strip(), "340")
+
+    print("\n=== 6. Cargo Conventions (src/lib.xc, src/bin, examples), Lint, Fix, Comment-Fmt & xcamlup ===")
+
+    @test("cargo conventions: new --lib, src/lib.xc crate root, src/bin/*.xc, examples/*.xc")
+    def _():
+        parent = TMP_ROOT / "cargo_conv"
+        parent.mkdir(parents=True, exist_ok=True)
+        assert_eq(run_cmd([XCAML, "new", "--lib", "mycrate"], cwd=parent).returncode, 0)
+        proj = parent / "mycrate"
+        assert (proj / "src" / "lib.xc").exists(), "Expected src/lib.xc for --lib"
+        assert_eq(run_cmd([XCAML, "test"], cwd=proj).returncode, 0)
+
+        # Add src/main.xc importing directly from src/lib.xc (`use crate::add;`)
+        (proj / "src" / "main.xc").write_text(
+            "use crate::add;\nfn main() { println_int(add(19, 23)); }\n", encoding="utf-8"
+        )
+        # Add src/bin/tool.xc and examples/demo.xc
+        (proj / "src" / "bin").mkdir(parents=True, exist_ok=True)
+        (proj / "src" / "bin" / "tool.xc").write_text(
+            "use crate::{add};\nfn main() { println(\"tool:\" ++ int_to_string(add(10, 5))); }\n",
+            encoding="utf-8",
+        )
+        (proj / "examples").mkdir(parents=True, exist_ok=True)
+        (proj / "examples" / "demo.xc").write_text(
+            "use crate::add;\nfn main() { println(\"example:\" ++ int_to_string(add(3, 4))); }\n",
+            encoding="utf-8",
+        )
+
+        r_main = run_cmd([XCAML, "run"], cwd=proj)
+        assert_eq(r_main.returncode, 0, r_main.stderr)
+        assert_eq(r_main.stdout.strip(), "42")
+
+        r_bin = run_cmd([XCAML, "run", "--bin", "tool"], cwd=proj)
+        assert_eq(r_bin.returncode, 0, r_bin.stderr)
+        assert_eq(r_bin.stdout.strip(), "tool:15")
+
+        r_ex = run_cmd([XCAML, "run", "--example", "demo"], cwd=proj)
+        assert_eq(r_ex.returncode, 0, r_ex.stderr)
+        assert_eq(r_ex.stdout.strip(), "example:7")
+
+    @test("fmt: preserves top-level & doc comments and stays idempotent")
+    def _():
+        work = TMP_ROOT / "fmt_comments"
+        work.mkdir(parents=True, exist_ok=True)
+        f = work / "doc.xc"
+        f.write_text(
+            "// File header comment\n/// Adds one.\npub fn   inc(x:Int)->Int{x+1}\n",
+            encoding="utf-8",
+        )
+        assert_eq(run_cmd([XCAML, "fmt", f]).returncode, 0)
+        formatted = f.read_text(encoding="utf-8")
+        assert_in("// File header comment", formatted)
+        assert_in("/// Adds one.", formatted)
+        assert_eq(run_cmd([XCAML, "fmt", "--check", f]).returncode, 0)
+
+    @test("lint & fix: Clippy-style lints (L0001-L0008), --deny-warnings, and auto-fix")
+    def _():
+        work = TMP_ROOT / "lint_fix"
+        work.mkdir(parents=True, exist_ok=True)
+        f = work / "linted.xc"
+        f.write_text(
+            "fn check(flag: Bool) -> Bool {\n"
+            "    let mut x = 1;\n"
+            "    let _ = x;\n"
+            "    let a = flag == true;\n"
+            "    let b = !!a;\n"
+            "    if b { true } else { false }\n"
+            "}\n"
+            "fn main() { println(bool_to_string(check(true))); }\n",
+            encoding="utf-8",
+        )
+        lres = run_cmd([XCAML, "lint", "--deny-warnings", "--json", f])
+        assert lres.returncode != 0, "Expected --deny-warnings to fail"
+        ldata = json.loads(lres.stdout)
+        codes = {d["code"] for d in ldata["diagnostics"]}
+        assert {"L0001", "L0003", "L0004", "L0006"}.issubset(codes), f"Missing lint codes in {codes}"
+
+        # Apply machine-applicable fixes
+        fres = run_cmd([XCAML, "fix", "--json", f])
+        assert_eq(fres.returncode, 0, fres.stderr)
+        fdata = json.loads(fres.stdout)
+        assert fdata["total_fixes"] >= 4, f"Expected >= 4 fixes, got {fdata}"
+
+        # Re-lint must now be 100% clean!
+        lres2 = run_cmd([XCAML, "lint", "--deny-warnings", f])
+        assert_eq(lres2.returncode, 0, lres2.stderr)
+
+        # Fixed file still compiles and runs identically
+        exe = work / "linted"
+        assert_eq(run_cmd([XCAMLC, f, "-o", exe]).returncode, 0)
+        assert_eq(run_cmd([exe]).stdout.strip(), "true")
+
+        # Explain works for lint codes
+        assert_eq(run_cmd([XCAML, "explain", "L0001"]).returncode, 0)
+
+    @test("xcamlup: toolchain link, show, default, xcaml-toolchain.toml, and shim execution")
+    def _():
+        home = TMP_ROOT / "xcamlup_home"
+        env = dict(os.environ)
+        env["XCAML_HOME"] = str(home)
+
+        r1 = run_cmd([XCAMLUP, "toolchain", "link", "dev", ROOT / "_install"], env=env)
+        assert_eq(r1.returncode, 0, r1.stderr)
+        r2 = run_cmd([XCAMLUP, "show"], env=env)
+        assert_eq(r2.returncode, 0, r2.stderr)
+        assert_in("dev (default)", r2.stdout)
+
+        # Run generated shim
+        shim = home / "bin" / "xcaml"
+        r3 = run_cmd([shim, "--version"], env=env)
+        assert_eq(r3.returncode, 0, r3.stderr)
+        assert_in("xcaml 0.1.0", r3.stdout)
+
+        # Test xcaml-toolchain.toml pinning
+        pinned_dir = TMP_ROOT / "xcamlup_pinned"
+        pinned_dir.mkdir(parents=True, exist_ok=True)
+        (pinned_dir / "xcaml-toolchain.toml").write_text('channel = "dev"\n', encoding="utf-8")
+        r4 = run_cmd([XCAMLUP, "show"], cwd=pinned_dir, env=env)
+        assert_eq(r4.returncode, 0, r4.stderr)
+        assert_in("xcaml-toolchain.toml", r4.stdout)
 
     print(f"\nSummary: {passed} passed, {failed} failed")
     sys.exit(1 if failed else 0)

@@ -10,7 +10,7 @@
 (*                                                                        *)
 (**************************************************************************)
 
-(** Canonical formatter for XCaml source files (`xcaml fmt`). *)
+(** Canonical, comment-preserving formatter for XCaml source files (`xcaml fmt`). *)
 
 open Xcaml_ast
 
@@ -45,6 +45,9 @@ let fmt_escape_char = function
 
 let fmt_lit = function
   | Lit_int s -> s
+  | Lit_int64 s -> s ^ "i64"
+  | Lit_uint64 s -> s ^ "u64"
+  | Lit_uint32 s -> s ^ "u32"
   | Lit_float s -> s
   | Lit_string s -> fmt_escape_string s
   | Lit_char c -> fmt_escape_char c
@@ -155,6 +158,20 @@ let rec fmt_expr lvl (e : expr) =
       ) arms;
       Buffer.add_string buf (indent lvl ^ "}");
       Buffer.contents buf
+  | Exp_handle (body, arms) ->
+      let buf = Buffer.create 128 in
+      Buffer.add_string buf ("handle " ^ fmt_expr lvl body ^ " {\n");
+      List.iter (function
+        | Harm_value arm ->
+            let g = match arm.arm_guard with Some ge -> " if " ^ fmt_expr (lvl + 1) ge | None -> "" in
+            Buffer.add_string buf
+              (indent (lvl + 1) ^ fmt_pat arm.arm_pat ^ g ^ " => " ^ fmt_expr (lvl + 1) arm.arm_body ^ ",\n")
+        | Harm_effect h ->
+            Buffer.add_string buf
+              (indent (lvl + 1) ^ "effect " ^ fmt_pat h.he_pat ^ ", " ^ h.he_k.txt ^ " => " ^ fmt_expr (lvl + 1) h.he_body ^ ",\n")
+      ) arms;
+      Buffer.add_string buf (indent lvl ^ "}");
+      Buffer.contents buf
 
 and fmt_block lvl stmts tail =
   if stmts = [] && tail = None then "{}"
@@ -222,6 +239,11 @@ let fmt_type_decl (td : type_decl) =
       in
       header ^ "\n" ^ String.concat "\n" lines ^ ";"
 
+let fmt_effect_decl (ed : effect_decl) =
+  let vis = if ed.eff_vis = Public then "pub " else "" in
+  let args = "(" ^ String.concat ", " (List.map fmt_type ed.eff_args) ^ ")" in
+  vis ^ "effect " ^ ed.eff_name.txt ^ args ^ " -> " ^ fmt_type ed.eff_ret ^ ";"
+
 let fmt_use (u : use_decl) =
   match u.use_kind with
   | Use_path (p, None) -> "use " ^ fmt_path p ^ ";"
@@ -234,26 +256,76 @@ let fmt_top_let (tl : top_let_decl) =
   let t = match tl.tl_ty with Some ty -> ": " ^ fmt_type ty | None -> "" in
   vis ^ "let " ^ fmt_pat tl.tl_pat ^ t ^ " = " ^ fmt_expr 0 tl.tl_rhs ^ ";"
 
-let format_program (prog : program) : string =
-  let uses, rest =
-    List.partition (function Item_use _ -> true | _ -> false) prog.prog_items
+let item_start_line = function
+  | Item_use u -> u.use_loc.loc_start.pos_lnum
+  | Item_type td -> td.td_loc.loc_start.pos_lnum
+  | Item_effect ed -> ed.eff_loc.loc_start.pos_lnum
+  | Item_fn f -> f.fn_loc.loc_start.pos_lnum
+  | Item_let tl -> tl.tl_loc.loc_start.pos_lnum
+
+let item_end_line = function
+  | Item_use u -> u.use_loc.loc_end.pos_lnum
+  | Item_type td -> td.td_loc.loc_end.pos_lnum
+  | Item_effect ed -> ed.eff_loc.loc_end.pos_lnum
+  | Item_fn f -> f.fn_loc.loc_end.pos_lnum
+  | Item_let tl -> tl.tl_loc.loc_end.pos_lnum
+
+(** Format a program while preserving top-level leading/doc comments and file-trailing comments. *)
+let format_program_with_comments (comments : Xcaml_lexer.comment list) (prog : program) : string =
+  (* Filter to comments outside item bodies (top-level leading/between/trailing comments) *)
+  let item_ranges =
+    List.map (fun it -> (item_start_line it, item_end_line it)) prog.prog_items
   in
-  let blocks = ref [] in
-  if uses <> [] then begin
-    let use_str = String.concat "\n" (List.map (function Item_use u -> fmt_use u | _ -> "") uses) in
-    blocks := use_str :: !blocks
-  end;
-  List.iter (function
-    | Item_type td -> blocks := fmt_type_decl td :: !blocks
-    | Item_fn f -> blocks := fmt_fn 0 f :: !blocks
-    | Item_let tl -> blocks := fmt_top_let tl :: !blocks
-    | Item_use _ -> ()
-  ) rest;
-  String.concat "\n\n" (List.rev !blocks) ^ "\n"
+  let top_comments =
+    List.filter (fun (c : Xcaml_lexer.comment) ->
+      not (List.exists (fun (s, e) -> c.comm_line > s && c.comm_line <= e) item_ranges)
+    ) comments
+  in
+  let remaining = ref top_comments in
+  let take_comments_before line =
+    let before, after = List.partition (fun (c : Xcaml_lexer.comment) -> c.comm_line < line) !remaining in
+    remaining := after;
+    List.map (fun (c : Xcaml_lexer.comment) -> c.comm_text) before
+  in
+  let fmt_item = function
+    | Item_use u -> fmt_use u
+    | Item_type td -> fmt_type_decl td
+    | Item_effect ed -> fmt_effect_decl ed
+    | Item_fn f -> fmt_fn 0 f
+    | Item_let tl -> fmt_top_let tl
+  in
+  let rec render acc prev_was_use = function
+    | [] ->
+        let tail_comms = List.map (fun (c : Xcaml_lexer.comment) -> c.comm_text) !remaining in
+        let acc =
+          if tail_comms = [] then acc
+          else (String.concat "\n" tail_comms) :: acc
+        in
+        String.concat "\n\n" (List.rev acc) ^ "\n"
+    | it :: rest ->
+        let leading = take_comments_before (item_start_line it) in
+        let text = fmt_item it in
+        let is_use = match it with Item_use _ -> true | _ -> false in
+        let block =
+          if leading = [] then text
+          else String.concat "\n" leading ^ "\n" ^ text
+        in
+        if is_use && prev_was_use && leading = [] then
+          match acc with
+          | prev :: tl -> render ((prev ^ "\n" ^ text) :: tl) true rest
+          | [] -> render [block] true rest
+        else
+          render (block :: acc) is_use rest
+  in
+  render [] false prog.prog_items
+
+let format_program (prog : program) : string =
+  format_program_with_comments [] prog
 
 let format_source ~file src : (string, Xcaml_diag.t list) result =
   Xcaml_diag.register_source ~file src;
+  let _, comments, _ = Xcaml_lexer.tokenize_with_comments ~file src in
   let prog, lex_errs, parse_errs = Xcaml_parser.parse_program ~file src in
   let diags = List.map Xcaml_diag.of_lex_error lex_errs @ List.map Xcaml_diag.of_parse_error parse_errs in
   if diags <> [] then Error diags
-  else Ok (format_program prog)
+  else Ok (format_program_with_comments comments prog)

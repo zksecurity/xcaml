@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XCaml — ML Type Inference. Rust Ergonomics. Native Speed.</title>
+  <meta name="description" content="XCaml is a modern, native, garbage-collected ML-family programming language forked from OCaml 5.5.2 with Rust-inspired syntax, multi-span diagnostics, algebraic effects, multicore concurrency, and Cargo-style tooling." />
+  <style>
+    :root {
+      --bg: #0a0c10;
+      --bg-elev: #11141b;
+      --bg-code: #0d1016;
+      --border: #1f2430;
+      --border-hi: #2e3545;
+      --text: #eef1f6;
+      --muted: #9aa3b2;
+      --dim: #667085;
+      --accent: #f59e0b;
+      --accent-2: #ea580c;
+      --accent-soft: rgba(245, 158, 11, 0.12);
+      --green: #34d399;
+      --cyan: #38bdf8;
+      --red: #f87171;
+      --yellow: #fbbf24;
+      --purple: #c084fc;
+      --radius: 12px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      background-image:
+        radial-gradient(ellipse 80% 50% at 50% -10%, rgba(245, 158, 11, 0.11), transparent 65%),
+        linear-gradient(to right, rgba(255,255,255,0.02) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255,255,255,0.02) 1px, transparent 1px);
+      background-size: 100% 100%, 48px 48px, 48px 48px;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    .container { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+    /* Nav */
+    header {
+      position: sticky; top: 0; z-index: 40;
+      backdrop-filter: blur(14px);
+      background: rgba(10, 12, 16, 0.82);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      height: 64px;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 24px;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 10px;
+      font-weight: 700; font-size: 1.1rem; letter-spacing: -0.02em;
+    }
+    .logo-mark {
+      width: 30px; height: 30px; border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid; place-items: center;
+      font-family: var(--font-mono); font-weight: 800; font-size: 0.9rem; color: #0a0c10;
+      box-shadow: 0 0 20px rgba(245, 158, 11, 0.35);
+    }
+    .nav-links { display: flex; align-items: center; gap: 24px; font-size: 0.92rem; color: var(--muted); }
+    .nav-links a:hover { color: var(--text); }
+    .nav-cta {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 7px 14px; border-radius: 8px; font-size: 0.88rem; font-weight: 600;
+      background: var(--bg-elev); border: 1px solid var(--border-hi); color: var(--text);
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .nav-cta:hover { border-color: var(--accent); background: rgba(245,158,11,0.08); }
+
+    /* Hero */
+    .hero { padding: 76px 0 64px; }
+    .hero-grid {
+      display: grid; grid-template-columns: 1fr 1.08fr; gap: 36px; align-items: center;
+    }
+    .hero-grid > * { min-width: 0; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 5px 12px; border-radius: 999px;
+      background: var(--accent-soft); border: 1px solid rgba(245,158,11,0.3);
+      color: var(--accent); font-family: var(--font-mono); font-size: 0.78rem; font-weight: 600;
+      margin-bottom: 20px;
+    }
+    .pill-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+    h1 {
+      font-size: clamp(2.3rem, 4.4vw, 3.45rem);
+      line-height: 1.08; letter-spacing: -0.035em; font-weight: 800;
+      margin-bottom: 18px;
+    }
+    .grad-text {
+      background: linear-gradient(95deg, #fde68a 0%, #f59e0b 48%, #fb923c 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .lead {
+      color: var(--muted); font-size: 1.06rem; line-height: 1.65; max-width: 540px;
+      margin-bottom: 28px;
+    }
+
+    /* Install bar */
+    .install-box {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      background: var(--bg-code); border: 1px solid var(--border-hi);
+      border-radius: 10px; padding: 11px 14px;
+      font-family: var(--font-mono); font-size: 0.82rem;
+      margin-bottom: 20px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    }
+    .install-cmd { overflow-x: auto; white-space: nowrap; color: var(--text); }
+    .install-cmd .prompt { color: var(--accent); user-select: none; margin-right: 8px; }
+    .copy-btn {
+      flex-shrink: 0;
+      background: var(--bg-elev); border: 1px solid var(--border-hi); color: var(--text);
+      padding: 6px 11px; border-radius: 7px; cursor: pointer;
+      font-family: var(--font-mono); font-size: 0.76rem; font-weight: 600;
+      transition: all 0.15s;
+    }
+    .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .copy-btn.copied { border-color: var(--green); color: var(--green); }
+
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+    .btn-primary {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 11px 20px; border-radius: 9px; font-weight: 600; font-size: 0.94rem;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #0a0c10; border: none; cursor: pointer;
+      box-shadow: 0 6px 24px rgba(245, 158, 11, 0.25);
+    }
+    .btn-primary:hover { filter: brightness(1.07); }
+    .btn-secondary {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 11px 20px; border-radius: 9px; font-weight: 600; font-size: 0.94rem;
+      background: var(--bg-elev); color: var(--text); border: 1px solid var(--border-hi);
+    }
+    .btn-secondary:hover { border-color: var(--accent); }
+
+    /* Code window */
+    .code-card {
+      background: var(--bg-code); border: 1px solid var(--border-hi);
+      border-radius: var(--radius); overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.48);
+    }
+    .code-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 14px; background: var(--bg-elev); border-bottom: 1px solid var(--border);
+      font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted);
+    }
+    .dots { display: flex; gap: 6px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #2d3442; }
+    .dot.r { background: #ef4444; opacity: 0.8; }
+    .dot.y { background: #f59e0b; opacity: 0.8; }
+    .dot.g { background: #22c55e; opacity: 0.8; }
+    pre {
+      margin: 0; padding: 18px 20px; overflow-x: auto;
+      font-family: var(--font-mono); font-size: 0.82rem; line-height: 1.62;
+      color: #dbe2ee;
+    }
+    .kw { color: #f59e0b; font-weight: 600; }
+    .ty { color: #38bdf8; }
+    .fn { color: #a78bfa; }
+    .st { color: #34d399; }
+    .nu { color: #fb923c; }
+    .cm { color: #64748b; font-style: italic; }
+    .er { color: #f87171; font-weight: 600; }
+    .nt { color: #38bdf8; }
+    .hl { color: #34d399; }
+
+    /* Sections */
+    section { padding: 64px 0; border-top: 1px solid var(--border); }
+    .sec-head { margin-bottom: 32px; }
+    .sec-eyebrow {
+      font-family: var(--font-mono); font-size: 0.78rem; font-weight: 600;
+      color: var(--accent); text-transform: uppercase; letter-spacing: 0.08em;
+      margin-bottom: 8px;
+    }
+    h2 { font-size: clamp(1.6rem, 2.8vw, 2.2rem); letter-spacing: -0.025em; margin-bottom: 10px; }
+    .sec-desc { color: var(--muted); max-width: 650px; font-size: 0.98rem; }
+
+    /* Tabs */
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .tab-btn {
+      padding: 8px 14px; border-radius: 8px; cursor: pointer;
+      background: var(--bg-elev); border: 1px solid var(--border);
+      color: var(--muted); font-family: var(--font-mono); font-size: 0.82rem; font-weight: 600;
+      transition: all 0.15s;
+    }
+    .tab-btn:hover { color: var(--text); border-color: var(--border-hi); }
+    .tab-btn.active {
+      background: var(--accent-soft); border-color: var(--accent); color: var(--accent);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* Feature cards */
+    .cards-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .card {
+      min-width: 0;
+      background: var(--bg-elev); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 22px;
+      transition: border-color 0.15s;
+    }
+    .card:hover { border-color: var(--border-hi); }
+    .card-badge {
+      display: inline-block; font-family: var(--font-mono); font-size: 0.74rem;
+      color: var(--accent); background: var(--accent-soft);
+      padding: 3px 8px; border-radius: 6px; margin-bottom: 12px;
+    }
+    .card h3 { font-size: 1.05rem; margin-bottom: 8px; letter-spacing: -0.01em; }
+    .card p { font-size: 0.9rem; color: var(--muted); }
+    .card code {
+      font-family: var(--font-mono); font-size: 0.82rem; color: var(--text);
+      background: rgba(255,255,255,0.06); padding: 1px 5px; border-radius: 4px;
+    }
+
+    /* Diagnostics split */
+    .diag-grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 20px; align-items: start; }
+
+    /* Comparison table */
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elev); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { padding: 13px 16px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { font-family: var(--font-mono); font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; background: rgba(255,255,255,0.02); }
+    tr:last-child td { border-bottom: none; }
+    td.xc { color: var(--text); font-weight: 600; background: rgba(245, 158, 11, 0.05); }
+    th.xc { color: var(--accent); background: rgba(245, 158, 11, 0.08); }
+
+    /* Onboarding steps */
+    .steps-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .step-num {
+      width: 28px; height: 28px; border-radius: 50%;
+      background: var(--accent-soft); border: 1px solid var(--accent); color: var(--accent);
+      display: grid; place-items: center; font-family: var(--font-mono); font-weight: 700; font-size: 0.82rem;
+      margin-bottom: 12px;
+    }
+
+    footer {
+      padding: 40px 0 56px; border-top: 1px solid var(--border);
+      color: var(--dim); font-size: 0.88rem;
+    }
+    .footer-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 20px; }
+    .footer-links a:hover { color: var(--text); }
+
+    @media (max-width: 900px) {
+      .hero-grid, .diag-grid, .cards-3, .steps-3 { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a href="#" class="brand">
+        <span class="logo-mark">XC</span>
+        <span>XCaml</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#tour">Language Tour</a>
+        <a href="#diagnostics">Diagnostics</a>
+        <a href="#toolchain">Toolchain</a>
+        <a href="#compare">Compare</a>
+        <a href="#onboard">Get Started</a>
+      </nav>
+      <a class="nav-cta" href="https://github.com/zksecurity/xcaml" target="_blank" rel="noopener">
+        GitHub ↗
+      </a>
+    </div>
+  </header>
+
+  <main>
+    <!-- HERO -->
+    <section class="hero" style="border-top: none;">
+      <div class="container hero-grid">
+        <div>
+          <div class="pill">
+            <span class="pill-dot"></span>
+            Forked from OCaml 5.5.2 · Native x86_64 &amp; ARM64 · LGPL-2.1
+          </div>
+          <h1>
+            ML type inference.<br />
+            <span class="grad-text">Rust ergonomics.</span><br />
+            Native speed.
+          </h1>
+          <p class="lead">
+            XCaml is an independent, garbage-collected functional language built directly on the OCaml 5.5.2 compiler backend — bringing readable syntax, algebraic effects, multicore domains, multi-span diagnostics, and a Cargo-style CLI to both humans and AI coding agents.
+          </p>
+
+          <div class="install-box">
+            <div class="install-cmd">
+              <span class="prompt">$</span><span id="install-text">curl -fsSL https://raw.githubusercontent.com/zksecurity/xcaml/main/scripts/install.sh | sh</span>
+            </div>
+            <button class="copy-btn" onclick="copyInstall(this)">Copy</button>
+          </div>
+
+          <div class="hero-actions">
+            <a class="btn-primary" href="#onboard">Onboard a Project</a>
+            <a class="btn-secondary" href="https://github.com/zksecurity/xcaml/blob/main/docs/LANGUAGE_SPEC.md" target="_blank" rel="noopener">Read the Spec</a>
+          </div>
+        </div>
+
+        <div class="code-card">
+          <div class="code-bar">
+            <div class="dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div>
+            <span>src/account.xc</span>
+          </div>
+          <pre><span class="kw">use</span> crate::crypto::hash;
+
+<span class="kw">pub type</span> <span class="ty">Account</span> = {
+    name: <span class="ty">String</span>,
+    balance: <span class="ty">Int</span>,
+};
+
+<span class="kw">pub type</span> <span class="ty">TransferError</span> =
+    | <span class="ty">InsufficientFunds</span>
+    | <span class="ty">InvalidSignature</span>;
+
+<span class="kw">pub fn</span> <span class="fn">withdraw</span>(acc: <span class="ty">Account</span>, amount: <span class="ty">Int</span>)
+    -&gt; <span class="ty">Result</span>&lt;<span class="ty">Account</span>, <span class="ty">TransferError</span>&gt; {
+    <span class="kw">if</span> acc.balance &lt; amount {
+        <span class="ty">Err</span>(<span class="ty">InsufficientFunds</span>)
+    } <span class="kw">else</span> {
+        <span class="ty">Ok</span>({
+            ...acc,
+            balance: acc.balance - amount,
+        })
+    }
+}</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- LANGUAGE TOUR -->
+    <section id="tour">
+      <div class="container">
+        <div class="sec-head">
+          <div class="sec-eyebrow">Language Tour</div>
+          <h2>OCaml 5.5 power, zero syntax friction</h2>
+          <p class="sec-desc">Every feature below compiles directly in-process through OCaml 5.5.2's native code generator — no transpiler, no runtime wrapper, no borrow checker.</p>
+        </div>
+
+        <div class="tabs" role="tablist">
+          <button class="tab-btn active" onclick="switchTab('tour', 0, this)">Algebraic Effects</button>
+          <button class="tab-btn" onclick="switchTab('tour', 1, this)">Multicore &amp; UInt64</button>
+          <button class="tab-btn" onclick="switchTab('tour', 2, this)">ADTs &amp; Exhaustive Match</button>
+          <button class="tab-btn" onclick="switchTab('tour', 3, this)">Cargo Conventions</button>
+        </div>
+
+        <div class="tab-panel active" data-group="tour" data-idx="0">
+          <div class="code-card">
+            <div class="code-bar"><span>Native OCaml 5.5 algebraic effect handlers</span><span>src/effects.xc</span></div>
+            <pre><span class="kw">effect</span> <span class="ty">Ask</span>() -&gt; <span class="ty">Int</span>;
+<span class="kw">effect</span> <span class="ty">Log</span>(<span class="ty">String</span>) -&gt; <span class="ty">Unit</span>;
+
+<span class="kw">fn</span> <span class="fn">compute</span>() -&gt; <span class="ty">Int</span> {
+    <span class="kw">let</span> x = <span class="fn">perform</span>(<span class="ty">Ask</span>());
+    <span class="fn">perform</span>(<span class="ty">Log</span>(<span class="st">"doubling input"</span>));
+    x * <span class="nu">2</span>
+}
+
+<span class="kw">fn</span> <span class="fn">main</span>() {
+    <span class="kw">let</span> answer = <span class="kw">handle</span> <span class="fn">compute</span>() {
+        <span class="kw">effect</span> <span class="ty">Ask</span>(), k =&gt; <span class="fn">continue</span>(k, <span class="nu">21</span>),
+        <span class="kw">effect</span> <span class="ty">Log</span>(msg), k =&gt; {
+            <span class="fn">println</span>(<span class="st">"[log] "</span> ++ msg);
+            <span class="fn">continue</span>(k, ())
+        },
+    };
+    <span class="fn">println_int</span>(answer); <span class="cm">// prints 42</span>
+}</pre>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-group="tour" data-idx="1">
+          <div class="code-card">
+            <div class="code-bar"><span>Multicore Domains + unified arithmetic across Int, Float, Int64, UInt64, UInt32</span><span>src/parallel.xc</span></div>
+            <pre><span class="kw">use</span> std::sync;
+
+<span class="kw">fn</span> <span class="fn">kinetic_energy</span>(mass: <span class="ty">Float</span>, velocity: <span class="ty">Float</span>) -&gt; <span class="ty">Float</span> {
+    <span class="nu">0.5</span> * mass * velocity * velocity   <span class="cm">// unified `*` — no `*.` required</span>
+}
+
+<span class="kw">fn</span> <span class="fn">main</span>() {
+    <span class="kw">let</span> mask: <span class="ty">UInt64</span> = <span class="nu">0xFFFF_FFFF_FFFF_FFFFu64</span>;
+    <span class="kw">let</span> half = mask / <span class="nu">2u64</span>;            <span class="cm">// true unsigned 64-bit division</span>
+
+    <span class="kw">let</span> hits = sync::<span class="fn">atomic_new</span>(<span class="nu">0</span>);
+    <span class="kw">let</span> worker = sync::<span class="fn">spawn</span>(() =&gt; {
+        <span class="kw">let</span> _ = sync::<span class="fn">atomic_fetch_add</span>(hits, <span class="nu">1</span>);
+        <span class="fn">kinetic_energy</span>(<span class="nu">4.0</span>, <span class="nu">3.0</span>)
+    });
+    <span class="fn">println</span>(<span class="fn">float_to_string</span>(sync::<span class="fn">join</span>(worker)) ++ <span class="st">" | "</span> ++ <span class="fn">uint64_to_string</span>(half));
+}</pre>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-group="tour" data-idx="2">
+          <div class="code-card">
+            <div class="code-bar"><span>Hindley–Milner inference, automatic recursion, list cons patterns &amp; closures</span><span>src/tree.xc</span></div>
+            <pre><span class="kw">use</span> std::list;
+
+<span class="kw">pub type</span> <span class="ty">Tree</span>&lt;<span class="ty">T</span>&gt; =
+    | <span class="ty">Leaf</span>
+    | <span class="ty">Node</span>(<span class="ty">Tree</span>&lt;<span class="ty">T</span>&gt;, <span class="ty">T</span>, <span class="ty">Tree</span>&lt;<span class="ty">T</span>&gt;);
+
+<span class="cm">// Automatic recursion &amp; mutual recursion — no `let rec` needed</span>
+<span class="kw">pub fn</span> <span class="fn">sum_tree</span>(t) {
+    <span class="kw">match</span> t {
+        <span class="ty">Leaf</span> =&gt; <span class="nu">0</span>,
+        <span class="ty">Node</span>(left, value, right) =&gt; <span class="fn">sum_tree</span>(left) + value + <span class="fn">sum_tree</span>(right),
+    }
+}
+
+<span class="kw">fn</span> <span class="fn">main</span>() {
+    <span class="kw">let</span> add = (x, y) =&gt; x + y;
+    <span class="kw">let</span> inc = (x) =&gt; <span class="fn">add</span>(x, <span class="nu">1</span>);     <span class="cm">// explicit partial application</span>
+    <span class="kw">let</span> total = [<span class="nu">1</span>, <span class="nu">2</span>, <span class="nu">3</span>] |&gt; (xs) =&gt; list::<span class="fn">map</span>(xs, inc) |&gt; list::sum;
+    <span class="fn">println_int</span>(total);
+}</pre>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-group="tour" data-idx="3">
+          <div class="code-card">
+            <div class="code-bar"><span>Zero-config Cargo-style project layout — private by default, no .mli files</span><span>project layout</span></div>
+            <pre>my-project/
+├── xcaml.toml              <span class="cm"># Manifest ([package] name, version, edition)</span>
+├── xcaml-toolchain.toml    <span class="cm"># Optional pinned toolchain (managed by xcamlup)</span>
+├── src/
+│   ├── lib.xc              <span class="cm"># Crate library root (`use crate::Item;`)</span>
+│   ├── main.xc             <span class="cm"># Default binary (`xcaml run`)</span>
+│   ├── crypto/
+│   │   └── hash.xc         <span class="cm"># Nested module (`use crate::crypto::hash;`)</span>
+│   └── bin/
+│       └── worker.xc       <span class="cm"># Extra binary (`xcaml run --bin worker`)</span>
+├── examples/
+│   └── demo.xc             <span class="cm"># Runnable example (`xcaml run --example demo`)</span>
+└── tests/
+    └── integration.xc      <span class="cm"># Integration tests (`xcaml test`)</span></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DIAGNOSTICS -->
+    <section id="diagnostics">
+      <div class="container">
+        <div class="sec-head">
+          <div class="sec-eyebrow">First-Class Diagnostics</div>
+          <h2>Errors that explain <em>why</em>, for humans and AI agents</h2>
+          <p class="sec-desc">XCaml inspects OCaml's typed AST and unification traces directly in-process — producing multi-span provenance diagnostics, machine-applicable fixes, and deterministic <code>--json</code> schemas.</p>
+        </div>
+
+        <div class="tabs">
+          <button class="tab-btn active" onclick="switchTab('diag', 0, this)">E0012 · Provenance</button>
+          <button class="tab-btn" onclick="switchTab('diag', 1, this)">E0013 · Arity Check</button>
+          <button class="tab-btn" onclick="switchTab('diag', 2, this)">E0020 · Private Access</button>
+          <button class="tab-btn" onclick="switchTab('diag', 3, this)">AI-Agent JSON</button>
+        </div>
+
+        <div class="tab-panel active" data-group="diag" data-idx="0">
+          <div class="code-card">
+            <div class="code-bar"><span>$ xcaml check src/main.xc</span><span>constraint provenance</span></div>
+            <pre><span class="er">error[E0012]</span>: incompatible argument type
+ <span class="nt">--&gt;</span> src/main.xc:6:12
+  <span class="nt">|</span>
+<span class="nt">2 |</span>     x * 2
+  <span class="nt">|</span>     <span class="nt">----- x must be Int because of this operation</span>
+...
+<span class="nt">6 |</span>     double("hello");
+  <span class="nt">|</span>            <span class="er">^^^^^^^ expected Int, found String</span>
+  <span class="nt">|</span>
+  <span class="hl">= help:</span> pass a value of type Int to double()
+  <span class="nt">= note:</span> run `xcaml explain E0012` for more information</pre>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-group="diag" data-idx="1">
+          <div class="code-card">
+            <div class="code-bar"><span>$ xcaml check src/main.xc</span><span>zero accidental partial application</span></div>
+            <pre><span class="er">error[E0013]</span>: wrong number of arguments to function 'add'
+ <span class="nt">--&gt;</span> src/main.xc:6:13
+  <span class="nt">|</span>
+<span class="nt">1 |</span> fn add(x, y) {
+  <span class="nt">|</span>    <span class="nt">--- 'add' defined here with 2 parameters</span>
+...
+<span class="nt">6 |</span>     let r = add(1);
+  <span class="nt">|</span>             <span class="er">^^^^^^ expected 2 arguments, found 1</span>
+  <span class="nt">|</span>
+  <span class="hl">= help:</span> supply all 2 arguments, or create an explicit closure for partial application
+  <span class="nt">= note:</span> XCaml does not perform implicit partial application
+  <span class="nt">= note:</span> run `xcaml explain E0013` for more information</pre>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-group="diag" data-idx="2">
+          <div class="code-card">
+            <div class="code-bar"><span>$ xcaml check</span><span>cross-file visibility enforcement</span></div>
+            <pre><span class="er">error[E0020]</span>: cannot access private item 'hidden' from module 'crate::secret'
+ <span class="nt">--&gt;</span> src/main.xc:2:25
+  <span class="nt">|</span>
+<span class="nt">2 |</span> fn main() { println_int(secret::hidden()); }
+  <span class="nt">|</span>                         <span class="er">^^^^^^^^^^^^^^ 'hidden' is private in module 'crate::secret'</span>
+ <span class="nt">:::</span> src/secret.xc:1:4
+  <span class="nt">|</span>
+<span class="nt">1 |</span> fn hidden() -&gt; Int { 42 }
+  <span class="nt">|</span>    <span class="nt">------ 'hidden' is private here</span>
+  <span class="nt">|</span>
+  <span class="hl">= help:</span> mark 'hidden' with `pub` in module 'crate::secret' to export it
+  <span class="nt">= note:</span> definitions in XCaml are private by default</pre>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-group="diag" data-idx="3">
+          <div class="code-card">
+            <div class="code-bar"><span>$ xcaml check --json src/main.xc</span><span>schema_version: 1</span></div>
+            <pre>{
+  <span class="ty">"schema_version"</span>: <span class="nu">1</span>,
+  <span class="ty">"ok"</span>: <span class="kw">false</span>,
+  <span class="ty">"diagnostics"</span>: [{
+    <span class="ty">"code"</span>: <span class="st">"E0012"</span>,
+    <span class="ty">"severity"</span>: <span class="st">"error"</span>,
+    <span class="ty">"message"</span>: <span class="st">"incompatible argument type"</span>,
+    <span class="ty">"spans"</span>: [
+      { <span class="ty">"file"</span>: <span class="st">"src/main.xc"</span>, <span class="ty">"line_start"</span>: <span class="nu">2</span>, <span class="ty">"label"</span>: <span class="st">"x must be Int because of this operation"</span>, <span class="ty">"primary"</span>: <span class="kw">false</span> },
+      { <span class="ty">"file"</span>: <span class="st">"src/main.xc"</span>, <span class="ty">"line_start"</span>: <span class="nu">6</span>, <span class="ty">"label"</span>: <span class="st">"expected Int, found String"</span>, <span class="ty">"primary"</span>: <span class="kw">true</span> }
+    ],
+    <span class="ty">"helps"</span>: [<span class="st">"pass a value of type Int to double()"</span>]
+  }]
+}</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TOOLCHAIN -->
+    <section id="toolchain">
+      <div class="container">
+        <div class="sec-head">
+          <div class="sec-eyebrow">Integrated Toolchain</div>
+          <h2>Everything included — no Dune, no opam, no config files</h2>
+          <p class="sec-desc">Modeled on Rust's gold standard: one toolchain manager (<code>xcamlup</code>) and one cohesive CLI (<code>xcaml</code>) from day one.</p>
+        </div>
+
+        <div class="cards-3">
+          <div class="card">
+            <span class="card-badge">xcamlup</span>
+            <h3>Rustup-Style Toolchains</h3>
+            <p>Install releases, link local builds with <code>xcamlup toolchain link</code>, pin per-project versions via <code>xcaml-toolchain.toml</code>, or switch defaults cleanly.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">xcaml build / run / test</span>
+            <h3>Cargo-Style Project Flows</h3>
+            <p>Supports <code>src/lib.xc</code>, <code>src/main.xc</code>, <code>src/bin/*.xc</code>, <code>examples/*.xc</code>, and <code>tests/*.xc</code> with automatic dependency ordering and <code>--release</code> builds.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">xcaml fmt</span>
+            <h3>Canonical Formatter</h3>
+            <p>One opinionated, comment-preserving source formatter with <code>xcaml fmt --check</code> for CI. Zero formatting debates.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">xcaml lint &amp; fix</span>
+            <h3>Clippy-Style Lints &amp; Auto-Fix</h3>
+            <p>Catches redundant boolean comparisons (<code>L0001</code>), unused <code>mut</code> (<code>L0004</code>), double negation (<code>L0006</code>), and applies machine-applicable fixes with <code>xcaml fix</code>.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">AI-Native Queries</span>
+            <h3>Semantic CLI Introspection</h3>
+            <p><code>xcaml type-of file.xc:10:5 --json</code> and <code>xcaml symbols file.xc --json</code> query the real OCaml Typedtree without spinning up an editor.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">xcaml explain</span>
+            <h3>Built-In Error Manual</h3>
+            <p>Every diagnostic code (<code>E0001</code>–<code>E0040</code>, <code>W0001</code>–<code>W0003</code>, <code>L0001</code>–<code>L0008</code>) ships with examples and fix patterns right in the binary.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- COMPARISON -->
+    <section id="compare">
+      <div class="container">
+        <div class="sec-head">
+          <div class="sec-eyebrow">Why XCaml</div>
+          <h2>Standing on the shoulders of OCaml, Rust, and Gleam</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th class="xc">XCaml</th>
+                <th>OCaml</th>
+                <th>Rust</th>
+                <th>Gleam</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Execution &amp; Memory</td>
+                <td class="xc">Native x86_64/ARM64 + GC</td>
+                <td>Native + GC</td>
+                <td>Native + Borrow Checker</td>
+                <td>BEAM / JavaScript</td>
+              </tr>
+              <tr>
+                <td>Type Inference</td>
+                <td class="xc">Full Hindley–Milner</td>
+                <td>Full Hindley–Milner</td>
+                <td>Local (fn sigs required)</td>
+                <td>Hindley–Milner</td>
+              </tr>
+              <tr>
+                <td>Function Calls &amp; Arity</td>
+                <td class="xc">Parenthesized, strict arity</td>
+                <td>Whitespace, implicit currying</td>
+                <td>Parenthesized, strict arity</td>
+                <td>Parenthesized, strict arity</td>
+              </tr>
+              <tr>
+                <td>Effects &amp; Multicore</td>
+                <td class="xc">Algebraic effects + Domains</td>
+                <td>Algebraic effects + Domains</td>
+                <td>async/await + threads</td>
+                <td>BEAM actors / OTP</td>
+              </tr>
+              <tr>
+                <td>Visibility &amp; Modules</td>
+                <td class="xc">Directory modules, private + pub</td>
+                <td>Flat units, .mli files</td>
+                <td>Directory modules, private + pub</td>
+                <td>Directory modules, pub</td>
+              </tr>
+              <tr>
+                <td>Unified Toolchain</td>
+                <td class="xc">xcamlup + xcaml (fmt, lint, fix)</td>
+                <td>opam + dune + ocamlformat</td>
+                <td>rustup + cargo (fmt, clippy)</td>
+                <td>gleam CLI</td>
+              </tr>
+              <tr>
+                <td>AI-Agent CLI Queries</td>
+                <td class="xc">--json, type-of, symbols, fix</td>
+                <td>Via Merlin / LSP</td>
+                <td>--message-format=json</td>
+                <td>JSON diagnostics</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ONBOARDING -->
+    <section id="onboard">
+      <div class="container">
+        <div class="sec-head">
+          <div class="sec-eyebrow">Quickstart</div>
+          <h2>Onboard a project in 60 seconds</h2>
+          <p class="sec-desc">Install the toolchain with <code>xcamlup</code>, scaffold a binary or library crate, and compile your first native executable.</p>
+        </div>
+
+        <div class="steps-3">
+          <div class="card">
+            <div class="step-num">1</div>
+            <h3>Install via xcamlup</h3>
+            <pre style="padding:12px;margin-top:10px;border-radius:8px;background:var(--bg-code);border:1px solid var(--border);font-size:0.78rem;">curl -fsSL https://raw.githubusercontent.com/zksecurity/xcaml/main/scripts/install.sh | sh
+export PATH="$HOME/.xcaml/bin:$PATH"
+xcamlup show</pre>
+          </div>
+          <div class="card">
+            <div class="step-num">2</div>
+            <h3>Create &amp; Run</h3>
+            <pre style="padding:12px;margin-top:10px;border-radius:8px;background:var(--bg-code);border:1px solid var(--border);font-size:0.78rem;">xcaml new my-app
+cd my-app
+xcaml run
+xcaml test</pre>
+          </div>
+          <div class="card">
+            <div class="step-num">3</div>
+            <h3>Format, Lint &amp; Ship</h3>
+            <pre style="padding:12px;margin-top:10px;border-radius:8px;background:var(--bg-code);border:1px solid var(--border);font-size:0.78rem;">xcaml fmt
+xcaml lint --deny-warnings
+xcaml fix
+xcaml build --release</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-row">
+      <div>
+        <strong style="color:var(--text);">XCaml</strong> · Built on OCaml 5.5.2 · LGPL-2.1 with linking exception
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/zksecurity/xcaml" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/zksecurity/xcaml/blob/main/docs/LANGUAGE_SPEC.md" target="_blank" rel="noopener">Spec</a>
+        <a href="https://github.com/zksecurity/xcaml/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">Architecture</a>
+        <a href="https://github.com/zksecurity/xcaml/blob/main/docs/DIAGNOSTICS.md" target="_blank" rel="noopener">Diagnostics</a>
+        <a href="https://github.com/zksecurity/xcaml/tree/main/docs/rfcs" target="_blank" rel="noopener">RFCs</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    function switchTab(group, idx, btn) {
+      btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll(`.tab-panel[data-group="${group}"]`).forEach(p => {
+        p.classList.toggle('active', Number(p.dataset.idx) === idx);
+      });
+    }
+    function copyInstall(btn) {
+      const txt = document.getElementById('install-text').textContent.trim();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).catch(() => {});
+      }
+      btn.textContent = 'Copied!';
+      btn.classList.add('copied');
+      setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 1800);
+    }
+  </script>
+</body>
+</html>

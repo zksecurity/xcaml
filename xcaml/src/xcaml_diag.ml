@@ -1020,4 +1020,52 @@ A `match` arm can never match because earlier arms already cover all cases.
 
 A bound variable is never referenced. Remove it or prefix its name with `_`.
 |}
+  | "L0001" -> Some
+{|L0001: Redundant comparison with boolean literal (lint)
+
+Comparing a boolean expression with `true` or `false` is redundant:
+    if flag == true { ... }   // lint L0001
+
+Fix (auto-fixable via `xcaml fix`):
+    if flag { ... }
+|}
+  | "L0002" -> Some
+{|L0002: Collapsible `if` statement (lint)
+
+Nested `if` statements without `else` branches can be collapsed with `&&`:
+    if a { if b { ... } }   -->   if a && b { ... }
+|}
+  | "L0003" -> Some
+{|L0003: Needless boolean `if-else` (lint)
+
+An `if cond { true } else { false }` expression can be written directly as `cond`
+(auto-fixable via `xcaml fix`).
+|}
+  | "L0004" -> Some
+{|L0004: Unused `mut` qualifier (lint)
+
+A `let mut x = ...;` binding is never reassigned. Remove `mut` to keep bindings
+immutable by default (auto-fixable via `xcaml fix`).
+|}
+  | "L0005" -> Some
+{|L0005: Empty `if` body (lint)
+
+An `if` expression has an empty `{}` body and performs no action.
+|}
+  | "L0006" -> Some
+{|L0006: Redundant double negation (lint)
+
+`!!x` cancels itself out and can be simplified to `x` (auto-fixable via `xcaml fix`).
+|}
+  | "L0007" -> Some
+{|L0007: Self-comparison (lint)
+
+Comparing an identifier to itself (`x == x` or `x != x`) is almost always a bug.
+|}
+  | "L0008" -> Some
+{|L0008: Non-snake_case identifier (lint)
+
+XCaml convention uses `snake_case` for functions and variables, and `PascalCase`
+for types and variant constructors.
+|}
   | _ -> None

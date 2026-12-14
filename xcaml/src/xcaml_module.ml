@@ -47,7 +47,7 @@ type module_unit = {
 
 let known_std_modules =
   StringSet.of_list [
-    "string"; "list"; "option"; "result"; "math"; "io"; "fs"; "testing"; "collections"
+    "string"; "list"; "option"; "result"; "math"; "io"; "fs"; "testing"; "collections"; "sync"; "convert"
   ]
 
 (* ====================================================================== *)
@@ -143,9 +143,11 @@ let discover_xc_files ~src_dir : (string list * string) list =
       let entries = Array.to_list (Sys.readdir dir) |> List.sort String.compare in
       List.iter (fun entry ->
         let full = Filename.concat dir entry in
-        if Sys.is_directory full then
-          walk (rel_segs @ [entry]) full
-        else if Filename.check_suffix entry ".xc" then begin
+        if Sys.is_directory full then begin
+          (* Skip src/bin/ here; Cargo convention treats src/bin/*.xc as separate binary targets *)
+          if not (rel_segs = [] && entry = "bin") then
+            walk (rel_segs @ [entry]) full
+        end else if Filename.check_suffix entry ".xc" then begin
           let stem = Filename.chop_suffix entry ".xc" in
           let mod_path =
             if stem = "mod" && rel_segs <> [] then "crate" :: rel_segs
@@ -158,6 +160,14 @@ let discover_xc_files ~src_dir : (string list * string) list =
   in
   walk [] src_dir;
   List.rev !results
+
+let discover_extra_targets ~dir : (string * string) list =
+  if Sys.file_exists dir && Sys.is_directory dir then
+    Array.to_list (Sys.readdir dir)
+    |> List.filter (fun f -> Filename.check_suffix f ".xc")
+    |> List.sort String.compare
+    |> List.map (fun f -> (Filename.chop_suffix f ".xc", Filename.concat dir f))
+  else []
 
 let collect_exports (prog : program) : item_export StringMap.t =
   List.fold_left (fun acc item ->
@@ -181,6 +191,8 @@ let collect_exports (prog : program) : item_export StringMap.t =
           | _ -> m
         in
         bind_pat acc tl.tl_pat
+    | Item_effect ed ->
+        StringMap.add ed.eff_name.txt { exp_vis = ed.eff_vis; exp_loc = ed.eff_name.loc; exp_kind = `Ctor } acc
     | Item_use _ -> acc
   ) StringMap.empty prog.prog_items
 
@@ -289,6 +301,12 @@ let check_visibility_in_program
     | Exp_match (s, arms) ->
         walk_expr s;
         List.iter (fun a -> walk_pat a.arm_pat; Option.iter walk_expr a.arm_guard; walk_expr a.arm_body) arms
+    | Exp_handle (b, arms) ->
+        walk_expr b;
+        List.iter (function
+          | Harm_value a -> walk_pat a.arm_pat; Option.iter walk_expr a.arm_guard; walk_expr a.arm_body
+          | Harm_effect h -> walk_pat h.he_pat; walk_expr h.he_body
+        ) arms
     | Exp_closure (ps, rt, b) ->
         List.iter (fun p -> walk_pat p.param_pat; Option.iter walk_ty p.param_ty) ps;
         Option.iter walk_ty rt;
@@ -319,6 +337,8 @@ let check_visibility_in_program
          | Type_variant cs -> List.iter (fun c -> List.iter walk_ty c.vc_args) cs
          | Type_alias t -> walk_ty t)
     | Item_let tl -> walk_pat tl.tl_pat; Option.iter walk_ty tl.tl_ty; walk_expr tl.tl_rhs
+    | Item_effect ed ->
+        List.iter walk_ty ed.eff_args; walk_ty ed.eff_ret
     | Item_use _ -> ()
   ) prog.prog_items;
   List.rev !diags
@@ -370,12 +390,22 @@ let load_project_modules ~src_dir : (module_unit list, Xcaml_diag.t list) result
                     else
                       Error (Xcaml_diag.unresolved_import_error ~loc ~path:(key_of_mod_path segs)
                                ~reason:(Printf.sprintf "unknown standard library module 'std::%s'" m))
+                | "crate" :: [] ->
+                    (* `use crate::{A, b};` refers to `src/lib.xc` (Cargo convention) *)
+                    if StringSet.mem "crate::lib" mod_set then
+                      Ok (`CrateMod ["crate"; "lib"])
+                    else
+                      Error (Xcaml_diag.unresolved_import_error ~loc ~path:"crate"
+                               ~reason:"no `src/lib.xc` crate library root found")
                 | "crate" :: _ ->
                     let full_key = key_of_mod_path segs in
                     if StringSet.mem full_key mod_set then
                       Ok (`CrateMod segs)
                     else begin
                       match List.rev segs with
+                      | [item; "crate"] when StringSet.mem "crate::lib" mod_set ->
+                          (* Cargo convention: `use crate::Item;` resolves to `pub` item in `src/lib.xc` *)
+                          Ok (`CrateItem (["crate"; "lib"], item))
                       | last :: rev_prefix when rev_prefix <> [] ->
                           let parent = List.rev rev_prefix in
                           let parent_key = key_of_mod_path parent in
@@ -518,3 +548,112 @@ let load_project_modules ~src_dir : (module_unit list, Xcaml_diag.t list) result
       | None -> Ok (List.rev !order)
     end
   end
+
+(** Resolve imports and check visibility for an extra entry file (`src/bin/*.xc`,
+    `examples/*.xc`, or `tests/*.xc`) against the library modules already loaded. *)
+let resolve_standalone_imports
+    ~(crate_units : module_unit list)
+    ~(prog : program)
+  : (Xcaml_lower.import_binding StringMap.t, Xcaml_diag.t list) result =
+  let mod_set =
+    List.fold_left (fun s u -> StringSet.add (key_of_mod_path u.mod_path) s) StringSet.empty crate_units
+  in
+  let exports_by_mod =
+    List.fold_left (fun m u -> StringMap.add (key_of_mod_path u.mod_path) u.mod_exports m) StringMap.empty crate_units
+  in
+  let diags = ref [] in
+  let imports = ref StringMap.empty in
+  List.iter (function
+    | Item_use u ->
+        let resolve_crate_or_std segs loc =
+          match segs with
+          | "std" :: [m] when StringSet.mem m known_std_modules -> Ok (`StdMod m)
+          | "std" :: m :: [item] when StringSet.mem m known_std_modules -> Ok (`StdItem (m, item))
+          | "crate" :: [] when StringSet.mem "crate::lib" mod_set -> Ok (`CrateMod ["crate"; "lib"])
+          | "crate" :: _ ->
+              let full_key = key_of_mod_path segs in
+              if StringSet.mem full_key mod_set then Ok (`CrateMod segs)
+              else begin
+                match List.rev segs with
+                | [item; "crate"] when StringSet.mem "crate::lib" mod_set ->
+                    Ok (`CrateItem (["crate"; "lib"], item))
+                | last :: rev_prefix when rev_prefix <> [] ->
+                    let parent = List.rev rev_prefix in
+                    if StringSet.mem (key_of_mod_path parent) mod_set then Ok (`CrateItem (parent, last))
+                    else Error (Xcaml_diag.unresolved_import_error ~loc ~path:full_key
+                                  ~reason:(Printf.sprintf "no module file found for '%s'" full_key))
+                | _ ->
+                    Error (Xcaml_diag.unresolved_import_error ~loc ~path:full_key
+                             ~reason:(Printf.sprintf "no module file found for '%s'" full_key))
+              end
+          | _ ->
+              Error (Xcaml_diag.unresolved_import_error ~loc ~path:(key_of_mod_path segs)
+                       ~reason:"imports must start with `crate::` or `std::`")
+        in
+        begin match u.use_kind with
+        | Use_path (p, alias_opt) ->
+            let segs = List.map (fun s -> s.txt) p.path_segments in
+            begin match resolve_crate_or_std segs p.path_loc with
+            | Error d -> diags := d :: !diags
+            | Ok (`StdMod m) ->
+                let bind = match alias_opt with Some a -> a.txt | None -> m in
+                imports := StringMap.add bind (Xcaml_lower.Imp_module ("Xcaml_prelude.Xc_std__" ^ m)) !imports
+            | Ok (`StdItem (m, item)) ->
+                let bind = match alias_opt with Some a -> a.txt | None -> item in
+                imports := StringMap.add bind (Xcaml_lower.Imp_item ("Xcaml_prelude.Xc_std__" ^ m, item)) !imports
+            | Ok (`CrateMod target_mp) ->
+                let last = List.hd (List.rev target_mp) in
+                let bind = match alias_opt with Some a -> a.txt | None -> last in
+                imports := StringMap.add bind (Xcaml_lower.Imp_module (ocaml_unit_name_of_path target_mp)) !imports
+            | Ok (`CrateItem (parent_mp, item)) ->
+                let bind = match alias_opt with Some a -> a.txt | None -> item in
+                let parent_key = key_of_mod_path parent_mp in
+                (match StringMap.find_opt parent_key exports_by_mod with
+                 | Some exps ->
+                     (match StringMap.find_opt item exps with
+                      | Some { exp_vis = Private; exp_loc; _ } ->
+                          diags := Xcaml_diag.private_access_error
+                            ~use_loc:p.path_loc ~def_loc:exp_loc ~module_name:parent_key ~item_name:item :: !diags
+                      | None ->
+                          diags := Xcaml_diag.unresolved_import_error ~loc:p.path_loc
+                            ~path:(key_of_mod_path segs)
+                            ~reason:(Printf.sprintf "'%s' is not defined in module '%s'" item parent_key) :: !diags
+                      | Some { exp_vis = Public; _ } -> ())
+                 | None -> ());
+                imports := StringMap.add bind (Xcaml_lower.Imp_item (ocaml_unit_name_of_path parent_mp, item)) !imports
+            end
+        | Use_group (p, names) ->
+            let segs = List.map (fun s -> s.txt) p.path_segments in
+            begin match resolve_crate_or_std segs p.path_loc with
+            | Error d -> diags := d :: !diags
+            | Ok (`StdMod m) ->
+                List.iter (fun n ->
+                  imports := StringMap.add n.txt (Xcaml_lower.Imp_item ("Xcaml_prelude.Xc_std__" ^ m, n.txt)) !imports
+                ) names
+            | Ok (`CrateMod target_mp) ->
+                let target_key = key_of_mod_path target_mp in
+                let oname = ocaml_unit_name_of_path target_mp in
+                List.iter (fun n ->
+                  (match StringMap.find_opt target_key exports_by_mod with
+                   | Some exps ->
+                       (match StringMap.find_opt n.txt exps with
+                        | Some { exp_vis = Private; exp_loc; _ } ->
+                            diags := Xcaml_diag.private_access_error
+                              ~use_loc:n.loc ~def_loc:exp_loc ~module_name:target_key ~item_name:n.txt :: !diags
+                        | None ->
+                            diags := Xcaml_diag.unresolved_import_error ~loc:n.loc
+                              ~path:(target_key ^ "::" ^ n.txt)
+                              ~reason:(Printf.sprintf "'%s' is not defined in module '%s'" n.txt target_key) :: !diags
+                        | Some { exp_vis = Public; _ } -> ())
+                   | None -> ());
+                  imports := StringMap.add n.txt (Xcaml_lower.Imp_item (oname, n.txt)) !imports
+                ) names
+            | Ok _ -> ()
+            end
+        end
+    | _ -> ()
+  ) prog.prog_items;
+  let vis_diags = check_visibility_in_program exports_by_mod !imports prog in
+  List.iter (fun d -> diags := d :: !diags) vis_diags;
+  if !diags <> [] then Error (List.rev !diags)
+  else Ok !imports

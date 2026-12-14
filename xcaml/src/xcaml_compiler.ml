@@ -210,8 +210,16 @@ let compile_single_file ~(opts : compile_options) ~(check_only : bool) ~(source_
     end
   end
 
-(** Compile or check an entire `xcaml.toml` project. *)
-let compile_project ~(opts : compile_options) ~(manifest : Xcaml_module.manifest) ~(check_only : bool)
+(** Compile or check an entire `xcaml.toml` project, optionally targeting a
+    specific Cargo-style `--bin <name>` (`src/bin/<name>.xc`) or `--example <name>`
+    (`examples/<name>.xc`). *)
+let compile_project
+    ?(bin_target : string option)
+    ?(example_target : string option)
+    ~(opts : compile_options)
+    ~(manifest : Xcaml_module.manifest)
+    ~(check_only : bool)
+    ()
   : (string option * Xcaml_diag.t list, Xcaml_diag.t list) result =
   let src_dir = Filename.concat manifest.root_dir "src" in
   match Xcaml_module.load_project_modules ~src_dir with
@@ -221,41 +229,101 @@ let compile_project ~(opts : compile_options) ~(manifest : Xcaml_module.manifest
         Error [Xcaml_diag.manifest_error ~file:manifest.manifest_path "no `.xc` source files found under src/"]
       else begin
         let warnings = ref [] in
-        let cmx_files = ref [] in
-        let has_entry = ref false in
+        let lib_cmxs = ref [] in
+        let main_cmx = ref None in
+        let is_extra_target = (bin_target <> None || example_target <> None) in
         let rec compile_all = function
           | [] -> Ok ()
           | (u : Xcaml_module.module_unit) :: rest ->
-              if u.mod_is_entry then has_entry := true;
-              (* Even in check_only mode, emit `.cmi` for non-entry modules so downstream modules can typecheck against them! *)
-              let unit_check_only = check_only && rest = [] in
-              match compile_unit
-                      ~opts
-                      ~check_only:unit_check_only
-                      ~emit_main_call:u.mod_is_entry
-                      ~test_mode:false
-                      ~extra_imports:u.mod_imports
-                      ~unit_name:u.mod_ocaml_name
-                      ~source_file:u.mod_file
-                      ~source_text:u.mod_src
-                      ~prog:u.mod_prog with
-              | Error ds -> Error (!warnings @ ds)
-              | Ok ur ->
-                  warnings := !warnings @ ur.warnings;
-                  cmx_files := ur.cmx_file :: !cmx_files;
-                  compile_all rest
+              (* When building --bin or --example, skip src/main.xc so its main() doesn't run *)
+              if is_extra_target && u.mod_is_entry then compile_all rest
+              else begin
+                let unit_check_only = check_only && not is_extra_target && rest = [] in
+                match compile_unit
+                        ~opts
+                        ~check_only:unit_check_only
+                        ~emit_main_call:u.mod_is_entry
+                        ~test_mode:false
+                        ~extra_imports:u.mod_imports
+                        ~unit_name:u.mod_ocaml_name
+                        ~source_file:u.mod_file
+                        ~source_text:u.mod_src
+                        ~prog:u.mod_prog with
+                | Error ds -> Error (!warnings @ ds)
+                | Ok ur ->
+                    warnings := !warnings @ ur.warnings;
+                    if u.mod_is_entry then main_cmx := Some ur.cmx_file
+                    else lib_cmxs := ur.cmx_file :: !lib_cmxs;
+                    compile_all rest
+              end
         in
         match compile_all units with
         | Error ds -> Error ds
         | Ok () ->
-            if check_only || not !has_entry then
-              Ok (None, !warnings)
-            else begin
-              let exe_path = Filename.concat opts.build_dir manifest.pkg_name in
-              match link_native_executable ~opts ~cmx_files:(List.rev !cmx_files) ~output_exe:exe_path with
-              | Error ds -> Error (!warnings @ ds)
-              | Ok () -> Ok (Some exe_path, !warnings)
-            end
+            let lib_objs = List.rev !lib_cmxs in
+            let compile_entry_file ~kind ~name ~path =
+              if not (Sys.file_exists path) then
+                Error [Xcaml_diag.unresolved_import_error ~loc:(Location.in_file path)
+                         ~path ~reason:(Printf.sprintf "%s target '%s' not found at %s" kind name path)]
+              else begin
+                let src = Xcaml_module.read_file path in
+                Xcaml_diag.register_source ~file:path src;
+                let prog, lex_errs, parse_errs = Xcaml_parser.parse_program ~file:path src in
+                let fdiags = List.map Xcaml_diag.of_lex_error lex_errs @ List.map Xcaml_diag.of_parse_error parse_errs in
+                if fdiags <> [] then Error (!warnings @ fdiags)
+                else
+                  match Xcaml_module.resolve_standalone_imports ~crate_units:units ~prog with
+                  | Error ds -> Error (!warnings @ ds)
+                  | Ok imports ->
+                      let uname = Printf.sprintf "Xc_%s__%s" kind name in
+                      match compile_unit ~opts ~check_only ~emit_main_call:true ~test_mode:false
+                              ~extra_imports:imports ~unit_name:uname ~source_file:path ~source_text:src ~prog with
+                      | Error ds -> Error (!warnings @ ds)
+                      | Ok ur ->
+                          warnings := !warnings @ ur.warnings;
+                          if check_only then Ok (None, !warnings)
+                          else begin
+                            let exe_dir = if kind = "example" then Filename.concat opts.build_dir "examples" else opts.build_dir in
+                            let exe_path = Filename.concat exe_dir name in
+                            match link_native_executable ~opts ~cmx_files:(lib_objs @ [ur.cmx_file]) ~output_exe:exe_path with
+                            | Error ds -> Error (!warnings @ ds)
+                            | Ok () -> Ok (Some exe_path, !warnings)
+                          end
+              end
+            in
+            match bin_target, example_target with
+            | Some bname, _ ->
+                let path =
+                  if bname = manifest.pkg_name && Sys.file_exists (Filename.concat src_dir "main.xc") then
+                    Filename.concat src_dir "main.xc"
+                  else Filename.concat (Filename.concat src_dir "bin") (bname ^ ".xc")
+                in
+                compile_entry_file ~kind:"bin" ~name:bname ~path
+            | None, Some ename ->
+                let path = Filename.concat (Filename.concat manifest.root_dir "examples") (ename ^ ".xc") in
+                compile_entry_file ~kind:"example" ~name:ename ~path
+            | None, None ->
+                (* Also compile any src/bin/*.xc targets during `xcaml build` *)
+                let extra_bins = Xcaml_module.discover_extra_targets ~dir:(Filename.concat src_dir "bin") in
+                let rec build_extra_bins = function
+                  | [] -> Ok ()
+                  | (bname, bpath) :: rest ->
+                      (match compile_entry_file ~kind:"bin" ~name:bname ~path:bpath with
+                       | Error ds -> Error ds
+                       | Ok _ -> build_extra_bins rest)
+                in
+                (match build_extra_bins extra_bins with
+                 | Error ds -> Error ds
+                 | Ok () ->
+                     if check_only then Ok (None, !warnings)
+                     else
+                       match !main_cmx with
+                       | None -> Ok (None, !warnings)
+                       | Some mcmx ->
+                           let exe_path = Filename.concat opts.build_dir manifest.pkg_name in
+                           match link_native_executable ~opts ~cmx_files:(lib_objs @ [mcmx]) ~output_exe:exe_path with
+                           | Error ds -> Error (!warnings @ ds)
+                           | Ok () -> Ok (Some exe_path, !warnings))
       end
 
 (** Typecheck a target file, automatically resolving project dependencies if
@@ -387,8 +455,13 @@ let compile_project_tests ~(opts : compile_options) ~(manifest : Xcaml_module.ma
                         extra_tests := (stem ^ "::" ^ f.fn_name.txt, uname ^ "." ^ f.fn_name.txt) :: !extra_tests
                     | _ -> ()
                   ) prog.prog_items;
+                  let extra_imports =
+                    match Xcaml_module.resolve_standalone_imports ~crate_units:units ~prog with
+                    | Ok imps -> imps
+                    | Error _ -> Xcaml_lower.StringMap.empty
+                  in
                   match compile_unit ~opts ~check_only:false ~emit_main_call:false ~test_mode:true
-                          ~extra_imports:Xcaml_lower.StringMap.empty
+                          ~extra_imports
                           ~unit_name:uname ~source_file:tf ~source_text:src ~prog with
                   | Error ds -> Error (!warnings @ ds)
                   | Ok ur ->

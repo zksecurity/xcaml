@@ -80,6 +80,8 @@ let extract_symbols (prog : Xcaml_ast.program) (impl : Typedtree.implementation)
          | Xcaml_ast.Pat_var v ->
              Hashtbl.replace vis_map v.txt (if tl.tl_vis = Public then "pub" else "private")
          | _ -> ())
+    | Xcaml_ast.Item_effect ed ->
+        Hashtbl.replace vis_map ed.eff_name.txt (if ed.eff_vis = Public then "pub" else "private")
     | Xcaml_ast.Item_use _ -> ()
   ) prog.prog_items;
   let syms = ref [] in

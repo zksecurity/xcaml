@@ -32,7 +32,15 @@ fn main() {
 
 ## Quick Start
 
-### Build the compiler fork and XCaml toolchain
+### Install via `xcamlup` (rustup-style toolchain manager)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zksecurity/xcaml/main/scripts/install.sh | sh
+export PATH="$HOME/.xcaml/bin:$PATH"
+xcamlup show
+```
+
+### Build from Source
 
 ```bash
 # 1. Configure and build the underlying OCaml 5.5.2 compiler (with compiler-libs)
@@ -40,31 +48,39 @@ fn main() {
 make -j"$(nproc)"
 make install
 
-# 2. Build the XCaml compiler, prelude, and unified CLI
+# 2. Build the XCaml compiler, prelude, unified CLI, and xcamlup
 make -C xcaml
 
-# 3. Run XCaml test suite (unit, parser, typechecker, diagnostics snapshots, e2e, CLI)
+# 3. Link your local build with xcamlup (optional)
+./_install/bin/xcamlup toolchain link local-dev ./_install
+
+# 4. Run XCaml test suite (30 tests: parser, typing, effects, multicore, snapshots, e2e, lint/fix, CLI, xcamlup)
 make -C xcaml test
 ```
 
 ### Use the `xcaml` CLI
 
 ```bash
-# Create a new project
-./_install/bin/xcaml new hello
+# Create a new binary or library project (Cargo conventions: src/main.xc, src/lib.xc, src/bin/, examples/, tests/)
+xcaml new hello          # or: xcaml new --lib mylib
 cd hello
 
-# Typecheck, build native binary, run, and test
-../_install/bin/xcaml check
-../_install/bin/xcaml build
-../_install/bin/xcaml run
-../_install/bin/xcaml test
+# Typecheck, format, lint, auto-fix, build native binary, run, and test
+xcaml check
+xcaml fmt
+xcaml lint --deny-warnings
+xcaml fix
+xcaml build --release
+xcaml run                # or: xcaml run --bin <name> / xcaml run --example <name>
+xcaml test
 
 # Machine-readable tooling for AI coding agents and editors
-../_install/bin/xcaml check --json
-../_install/bin/xcaml type-of src/main.xc:4:9
-../_install/bin/xcaml symbols src/main.xc
-../_install/bin/xcaml explain E0012
+xcaml check --json
+xcaml lint --json
+xcaml fix --json
+xcaml type-of src/main.xc:4:9
+xcaml symbols src/main.xc
+xcaml explain E0012
 ```
 
 ## Documentation

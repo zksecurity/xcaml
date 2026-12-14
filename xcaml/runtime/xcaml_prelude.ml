@@ -45,8 +45,94 @@ type 'a xc_option = 'a option =
   | None
   | Some of 'a
 
+(* Predictable fixed-width unsigned integer types (zero-overhead [@@unboxed]) *)
+type xc_uint32 = Xc_u32 of int32 [@@unboxed]
+type xc_uint64 = Xc_u64 of int64 [@@unboxed]
+
 exception Xc_assertion_failed of string
 exception Xc_panic of string
+
+(* ====================================================================== *)
+(* Fixed-width integer operations (Int64, UInt64, UInt32)                 *)
+(* ====================================================================== *)
+
+module Xc_int64 = struct
+  let add a b = Stdlib.Int64.add a b
+  let sub a b = Stdlib.Int64.sub a b
+  let mul a b = Stdlib.Int64.mul a b
+  let div a b = Stdlib.Int64.div a b
+  let rem a b = Stdlib.Int64.rem a b
+  let neg a = Stdlib.Int64.neg a
+  let lt a b = Stdlib.Int64.compare a b < 0
+  let le a b = Stdlib.Int64.compare a b <= 0
+  let gt a b = Stdlib.Int64.compare a b > 0
+  let ge a b = Stdlib.Int64.compare a b >= 0
+  let of_int n = Stdlib.Int64.of_int n
+  let to_int_opt n =
+    if n < Stdlib.Int64.of_int Stdlib.min_int || n > Stdlib.Int64.of_int Stdlib.max_int then None
+    else Some (Stdlib.Int64.to_int n)
+  let to_string n = Stdlib.Int64.to_string n
+end
+
+module Xc_uint32 = struct
+  let of_literal s =
+    (* Parse unsigned 32-bit decimal/hex/binary literal via Int64 range check *)
+    let n = Stdlib.Int64.of_string s in
+    if n < 0L || n > 0xFFFFFFFFL then
+      raise (Xc_panic ("UInt32 literal out of range: " ^ s))
+    else
+      Xc_u32 (Stdlib.Int64.to_int32 n)
+  let add (Xc_u32 a) (Xc_u32 b) = Xc_u32 (Stdlib.Int32.add a b)
+  let sub (Xc_u32 a) (Xc_u32 b) = Xc_u32 (Stdlib.Int32.sub a b)
+  let mul (Xc_u32 a) (Xc_u32 b) = Xc_u32 (Stdlib.Int32.mul a b)
+  let div (Xc_u32 a) (Xc_u32 b) = Xc_u32 (Stdlib.Int32.unsigned_div a b)
+  let rem (Xc_u32 a) (Xc_u32 b) = Xc_u32 (Stdlib.Int32.unsigned_rem a b)
+  let lt (Xc_u32 a) (Xc_u32 b) = Stdlib.Int32.unsigned_compare a b < 0
+  let le (Xc_u32 a) (Xc_u32 b) = Stdlib.Int32.unsigned_compare a b <= 0
+  let gt (Xc_u32 a) (Xc_u32 b) = Stdlib.Int32.unsigned_compare a b > 0
+  let ge (Xc_u32 a) (Xc_u32 b) = Stdlib.Int32.unsigned_compare a b >= 0
+  let of_int_opt n =
+    if n < 0 || Stdlib.Int64.of_int n > 0xFFFFFFFFL then None
+    else Some (Xc_u32 (Stdlib.Int32.of_int n))
+  let to_int (Xc_u32 a) = Stdlib.Int64.to_int (Stdlib.Int64.logand (Stdlib.Int64.of_int32 a) 0xFFFFFFFFL)
+  let to_string (Xc_u32 a) =
+    Stdlib.Int64.to_string (Stdlib.Int64.logand (Stdlib.Int64.of_int32 a) 0xFFFFFFFFL)
+end
+
+module Xc_uint64 = struct
+  let of_literal s =
+    (* Supports decimal/hex/bin up to 2^64 - 1 *)
+    let clean =
+      let buf = Stdlib.Buffer.create (Stdlib.String.length s) in
+      Stdlib.String.iter (fun c -> if c <> '_' then Stdlib.Buffer.add_char buf c) s;
+      Stdlib.Buffer.contents buf
+    in
+    if Stdlib.String.length clean >= 2 && (clean.[0] = '0') && (clean.[1] = 'x' || clean.[1] = 'X' || clean.[1] = 'b' || clean.[1] = 'B') then
+      Xc_u64 (Stdlib.Int64.of_string clean)
+    else begin
+      let acc = ref 0L in
+      Stdlib.String.iter (fun c ->
+        let d = Stdlib.Int64.of_int (Stdlib.Char.code c - Stdlib.Char.code '0') in
+        acc := Stdlib.Int64.add (Stdlib.Int64.mul !acc 10L) d
+      ) clean;
+      Xc_u64 !acc
+    end
+  let add (Xc_u64 a) (Xc_u64 b) = Xc_u64 (Stdlib.Int64.add a b)
+  let sub (Xc_u64 a) (Xc_u64 b) = Xc_u64 (Stdlib.Int64.sub a b)
+  let mul (Xc_u64 a) (Xc_u64 b) = Xc_u64 (Stdlib.Int64.mul a b)
+  let div (Xc_u64 a) (Xc_u64 b) = Xc_u64 (Stdlib.Int64.unsigned_div a b)
+  let rem (Xc_u64 a) (Xc_u64 b) = Xc_u64 (Stdlib.Int64.unsigned_rem a b)
+  let lt (Xc_u64 a) (Xc_u64 b) = Stdlib.Int64.unsigned_compare a b < 0
+  let le (Xc_u64 a) (Xc_u64 b) = Stdlib.Int64.unsigned_compare a b <= 0
+  let gt (Xc_u64 a) (Xc_u64 b) = Stdlib.Int64.unsigned_compare a b > 0
+  let ge (Xc_u64 a) (Xc_u64 b) = Stdlib.Int64.unsigned_compare a b >= 0
+  let of_int_opt n =
+    if n < 0 then None else Some (Xc_u64 (Stdlib.Int64.of_int n))
+  let to_int_opt (Xc_u64 a) =
+    if Stdlib.Int64.unsigned_compare a (Stdlib.Int64.of_int Stdlib.max_int) > 0 then None
+    else Some (Stdlib.Int64.to_int a)
+  let to_string (Xc_u64 a) = Stdlib.Printf.sprintf "%Lu" a
+end
 
 (* Core prelude functions using XCaml's explicit arity calling convention *)
 let println (Xc_pack1 s) = Stdlib.print_endline s
@@ -55,13 +141,28 @@ let eprintln (Xc_pack1 s) = Stdlib.prerr_endline s
 let println_int (Xc_pack1 n) = Stdlib.print_endline (Stdlib.string_of_int n)
 
 let int_to_string (Xc_pack1 n) = Stdlib.string_of_int n
+let int64_to_string (Xc_pack1 n) = Xc_int64.to_string n
+let uint64_to_string (Xc_pack1 n) = Xc_uint64.to_string n
+let uint32_to_string (Xc_pack1 n) = Xc_uint32.to_string n
 let float_to_string (Xc_pack1 f) = Stdlib.string_of_float f
 let bool_to_string (Xc_pack1 b) = if b then "true" else "false"
 let char_to_string (Xc_pack1 c) = Stdlib.String.make 1 c
 let string_length (Xc_pack1 s) = Stdlib.String.length s
 
+(* Safe numeric conversions *)
 let int_to_float (Xc_pack1 n) = Stdlib.float_of_int n
 let float_to_int (Xc_pack1 f) = Stdlib.int_of_float f
+let int_to_int64 (Xc_pack1 n) = Xc_int64.of_int n
+let int64_to_int (Xc_pack1 n) = Xc_int64.to_int_opt n
+let int_to_uint32 (Xc_pack1 n) = Xc_uint32.of_int_opt n
+let uint32_to_int (Xc_pack1 n) = Xc_uint32.to_int n
+let int_to_uint64 (Xc_pack1 n) = Xc_uint64.of_int_opt n
+let uint64_to_int (Xc_pack1 n) = Xc_uint64.to_int_opt n
+
+(* OCaml 5.5 Effect handler continuation helpers *)
+let perform (Xc_pack1 eff) = Stdlib.Effect.perform eff
+let continue (Xc_pack2 (k, v)) = Stdlib.Effect.Deep.continue k v
+let discontinue (Xc_pack2 (k, exn)) = Stdlib.Effect.Deep.discontinue k exn
 
 let panic (Xc_pack1 msg) = raise (Xc_panic msg)
 
@@ -178,6 +279,17 @@ module Xc_std__math = struct
   let pow (Xc_pack2 (base, exp)) = pow_aux 1 base exp
 end
 
+module Xc_std__convert = struct
+  let int_to_int64 (Xc_pack1 n) = Xc_int64.of_int n
+  let int64_to_int (Xc_pack1 n) = Xc_int64.to_int_opt n
+  let int_to_uint32 (Xc_pack1 n) = Xc_uint32.of_int_opt n
+  let uint32_to_int (Xc_pack1 n) = Xc_uint32.to_int n
+  let int_to_uint64 (Xc_pack1 n) = Xc_uint64.of_int_opt n
+  let uint64_to_int (Xc_pack1 n) = Xc_uint64.to_int_opt n
+  let int_to_float (Xc_pack1 n) = Stdlib.float_of_int n
+  let float_to_int (Xc_pack1 f) = Stdlib.int_of_float f
+end
+
 module Xc_std__io = struct
   let println (Xc_pack1 s) = Stdlib.print_endline s
   let print (Xc_pack1 s) = Stdlib.print_string s; Stdlib.flush Stdlib.stdout
@@ -222,4 +334,23 @@ module Xc_std__collections = struct
   let contains (Xc_pack2 (m, k)) = Stdlib.Hashtbl.mem m k
   let remove (Xc_pack2 (m, k)) = Stdlib.Hashtbl.remove m k
   let length (Xc_pack1 m) = Stdlib.Hashtbl.length m
+end
+
+(* OCaml 5.5 Multicore Concurrency & Synchronization *)
+module Xc_std__sync = struct
+  type 'a xc_t_Domain = 'a Stdlib.Domain.t
+  type 'a xc_t_Atomic = 'a Stdlib.Atomic.t
+  type xc_t_Mutex = Stdlib.Mutex.t
+
+  let spawn (Xc_pack1 f) = Stdlib.Domain.spawn (fun () -> f Xc_pack0)
+  let join (Xc_pack1 d) = Stdlib.Domain.join d
+  let recommended_domain_count Xc_pack0 = Stdlib.Domain.recommended_domain_count ()
+
+  let atomic_new (Xc_pack1 v) = Stdlib.Atomic.make v
+  let atomic_get (Xc_pack1 a) = Stdlib.Atomic.get a
+  let atomic_set (Xc_pack2 (a, v)) = Stdlib.Atomic.set a v
+  let atomic_fetch_add (Xc_pack2 (a, n)) = Stdlib.Atomic.fetch_and_add a n
+
+  let mutex_new Xc_pack0 = Stdlib.Mutex.create ()
+  let mutex_protect (Xc_pack2 (m, f)) = Stdlib.Mutex.protect m (fun () -> f Xc_pack0)
 end

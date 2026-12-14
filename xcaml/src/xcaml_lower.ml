@@ -25,17 +25,39 @@ type import_binding =
   | Imp_module of string (* OCaml unit/module path, e.g. "Xc_crate__crypto__hash" or "Xcaml_prelude.Xc_std__list" *)
   | Imp_item of string * string (* OCaml module path, item name *)
 
+type num_kind =
+  | N_int
+  | N_float
+  | N_int64
+  | N_uint64
+  | N_uint32
+
 type lower_ctx = {
   imports : import_binding StringMap.t;
   mut_vars : StringSet.t;
   ty_params : StringSet.t; (* PascalCase type params in scope, e.g. T, E *)
+  num_vars : num_kind StringMap.t;
+  num_fields : num_kind StringMap.t;
+  fn_ret_nums : num_kind StringMap.t;
 }
 
 let empty_ctx = {
   imports = StringMap.empty;
   mut_vars = StringSet.empty;
   ty_params = StringSet.empty;
+  num_vars = StringMap.empty;
+  num_fields = StringMap.empty;
+  fn_ret_nums = StringMap.empty;
 }
+
+let num_kind_of_type_expr (t : type_expr) : num_kind option =
+  match t.ty_desc with
+  | Ty_named ({ path_segments = [{ txt = "Int"; _ }]; _ }, []) -> Some N_int
+  | Ty_named ({ path_segments = [{ txt = "Float"; _ }]; _ }, []) -> Some N_float
+  | Ty_named ({ path_segments = [{ txt = "Int64"; _ }]; _ }, []) -> Some N_int64
+  | Ty_named ({ path_segments = [{ txt = "UInt64"; _ }]; _ }, []) -> Some N_uint64
+  | Ty_named ({ path_segments = [{ txt = "UInt32"; _ }]; _ }, []) -> Some N_uint32
+  | _ -> None
 
 let is_upper_ident s =
   String.length s > 0 && s.[0] >= 'A' && s.[0] <= 'Z'
@@ -54,6 +76,8 @@ let mangle_type_name name =
   | "Bytes" -> Longident.Lident "bytes"
   | "Int64" -> Longident.Lident "int64"
   | "Int32" -> Longident.Lident "int32"
+  | "UInt64" -> ldot (Longident.Lident "Xcaml_prelude") "xc_uint64"
+  | "UInt32" -> ldot (Longident.Lident "Xcaml_prelude") "xc_uint32"
   | "List" -> Longident.Lident "list"
   | "Array" -> Longident.Lident "array"
   | "Option" -> ldot (Longident.Lident "Xcaml_prelude") "xc_option"
@@ -199,10 +223,11 @@ let rec lower_type ctx (t : type_expr) : core_type =
 
 let lower_const loc = function
   | Lit_int s -> Const.integer ~loc s
+  | Lit_int64 s -> Const.integer ~loc ~suffix:'L' s
   | Lit_float s -> Const.float ~loc s
   | Lit_string s -> Const.string ~loc s
   | Lit_char c -> Const.char ~loc c
-  | Lit_bool _ | Lit_unit -> assert false
+  | Lit_uint64 _ | Lit_uint32 _ | Lit_bool _ | Lit_unit -> assert false
 
 let resolve_value_or_ctor_path ctx ~is_ctor (p : path) : Longident.t =
   let segs = List.map (fun s -> s.txt) p.path_segments in
@@ -244,6 +269,12 @@ let rec lower_pattern ctx (p : pattern) : Parsetree.pattern =
       Pat.construct ~loc (mkloc_lid (Longident.Lident (if b then "true" else "false")) loc) None
   | Pat_lit Lit_unit ->
       Pat.construct ~loc (mkloc_lid (Longident.Lident "()") loc) None
+  | Pat_lit (Lit_uint64 s) ->
+      let inner = Pat.constant ~loc (Const.integer ~loc ~suffix:'L' s) in
+      Pat.construct ~loc (mkloc_lid (ldot ~loc (Longident.Lident "Xcaml_prelude") "Xc_u64") loc) (Some ([], inner))
+  | Pat_lit (Lit_uint32 s) ->
+      let inner = Pat.constant ~loc (Const.integer ~loc ~suffix:'l' s) in
+      Pat.construct ~loc (mkloc_lid (ldot ~loc (Longident.Lident "Xcaml_prelude") "Xc_u32") loc) (Some ([], inner))
   | Pat_lit lit ->
       Pat.constant ~loc (lower_const loc lit)
   | Pat_tuple ps ->
@@ -339,6 +370,17 @@ let rec free_vars_expr bound (e : expr) : StringSet.t =
         let g = match a.arm_guard with Some g -> free_vars_expr bound' g | None -> StringSet.empty in
         StringSet.union acc (StringSet.union g (free_vars_expr bound' a.arm_body))
       ) (free_vars_expr bound scrut) arms
+  | Exp_handle (body, arms) ->
+      List.fold_left (fun acc arm ->
+        match arm with
+        | Harm_value a ->
+            let bound' = StringSet.union bound (pattern_bound_vars a.arm_pat) in
+            let g = match a.arm_guard with Some g -> free_vars_expr bound' g | None -> StringSet.empty in
+            StringSet.union acc (StringSet.union g (free_vars_expr bound' a.arm_body))
+        | Harm_effect h ->
+            let bound' = StringSet.add h.he_k.txt (StringSet.union bound (pattern_bound_vars h.he_pat)) in
+            StringSet.union acc (free_vars_expr bound' h.he_body)
+      ) (free_vars_expr bound body) arms
   | Exp_block (stmts, tail) ->
       let bound', acc =
         List.fold_left (fun (b, acc) st ->
@@ -411,6 +453,68 @@ let ocaml_binop_ident = function
   | Op_and -> "&&" | Op_or -> "||"
   | Op_pipe -> "|>"
 
+let rec infer_expr_num_kind ctx (e : expr) : num_kind option =
+  match e.exp_desc with
+  | Exp_lit (Lit_int _) -> Some N_int
+  | Exp_lit (Lit_float _) -> Some N_float
+  | Exp_lit (Lit_int64 _) -> Some N_int64
+  | Exp_lit (Lit_uint64 _) -> Some N_uint64
+  | Exp_lit (Lit_uint32 _) -> Some N_uint32
+  | Exp_annot (_, ty) -> num_kind_of_type_expr ty
+  | Exp_path { path_segments = [seg]; _ } -> StringMap.find_opt seg.txt ctx.num_vars
+  | Exp_field (_, fld) -> StringMap.find_opt fld.txt ctx.num_fields
+  | Exp_call ({ exp_desc = Exp_path { path_segments = [seg]; _ }; _ }, _) ->
+      StringMap.find_opt seg.txt ctx.fn_ret_nums
+  | Exp_unary (Un_fneg, _) -> Some N_float
+  | Exp_unary (Un_neg, sub) -> infer_expr_num_kind ctx sub
+  | Exp_binary ((Op_fadd | Op_fsub | Op_fmul | Op_fdiv), _, _) -> Some N_float
+  | Exp_binary ((Op_add | Op_sub | Op_mul | Op_div | Op_mod), l, r) ->
+      begin match infer_expr_num_kind ctx l with
+      | Some k -> Some k
+      | None -> infer_expr_num_kind ctx r
+      end
+  | Exp_if (_, t, Some el) ->
+      (match infer_expr_num_kind ctx t with Some k -> Some k | None -> infer_expr_num_kind ctx el)
+  | Exp_block (_, Some tail) -> infer_expr_num_kind ctx tail
+  | _ -> None
+
+let resolve_binop_lid loc num_opt op : Longident.t =
+  let prelude_mod m f = ldot ~loc (ldot ~loc (Longident.Lident "Xcaml_prelude") m) f in
+  match op, num_opt with
+  | Op_add, Some N_float -> Longident.Lident "+."
+  | Op_sub, Some N_float -> Longident.Lident "-."
+  | Op_mul, Some N_float -> Longident.Lident "*."
+  | Op_div, Some N_float -> Longident.Lident "/."
+  | Op_mod, Some N_float -> ldot ~loc (Longident.Lident "Stdlib") "mod_float"
+  | Op_add, Some N_int64 -> prelude_mod "Xc_int64" "add"
+  | Op_sub, Some N_int64 -> prelude_mod "Xc_int64" "sub"
+  | Op_mul, Some N_int64 -> prelude_mod "Xc_int64" "mul"
+  | Op_div, Some N_int64 -> prelude_mod "Xc_int64" "div"
+  | Op_mod, Some N_int64 -> prelude_mod "Xc_int64" "rem"
+  | Op_lt,  Some N_int64 -> prelude_mod "Xc_int64" "lt"
+  | Op_le,  Some N_int64 -> prelude_mod "Xc_int64" "le"
+  | Op_gt,  Some N_int64 -> prelude_mod "Xc_int64" "gt"
+  | Op_ge,  Some N_int64 -> prelude_mod "Xc_int64" "ge"
+  | Op_add, Some N_uint64 -> prelude_mod "Xc_uint64" "add"
+  | Op_sub, Some N_uint64 -> prelude_mod "Xc_uint64" "sub"
+  | Op_mul, Some N_uint64 -> prelude_mod "Xc_uint64" "mul"
+  | Op_div, Some N_uint64 -> prelude_mod "Xc_uint64" "div"
+  | Op_mod, Some N_uint64 -> prelude_mod "Xc_uint64" "rem"
+  | Op_lt,  Some N_uint64 -> prelude_mod "Xc_uint64" "lt"
+  | Op_le,  Some N_uint64 -> prelude_mod "Xc_uint64" "le"
+  | Op_gt,  Some N_uint64 -> prelude_mod "Xc_uint64" "gt"
+  | Op_ge,  Some N_uint64 -> prelude_mod "Xc_uint64" "ge"
+  | Op_add, Some N_uint32 -> prelude_mod "Xc_uint32" "add"
+  | Op_sub, Some N_uint32 -> prelude_mod "Xc_uint32" "sub"
+  | Op_mul, Some N_uint32 -> prelude_mod "Xc_uint32" "mul"
+  | Op_div, Some N_uint32 -> prelude_mod "Xc_uint32" "div"
+  | Op_mod, Some N_uint32 -> prelude_mod "Xc_uint32" "rem"
+  | Op_lt,  Some N_uint32 -> prelude_mod "Xc_uint32" "lt"
+  | Op_le,  Some N_uint32 -> prelude_mod "Xc_uint32" "le"
+  | Op_gt,  Some N_uint32 -> prelude_mod "Xc_uint32" "gt"
+  | Op_ge,  Some N_uint32 -> prelude_mod "Xc_uint32" "ge"
+  | _, _ -> Longident.Lident (ocaml_binop_ident op)
+
 let rec lower_expr ctx (e : expr) : Parsetree.expression =
   let loc = e.exp_loc in
   match e.exp_desc with
@@ -418,6 +522,12 @@ let rec lower_expr ctx (e : expr) : Parsetree.expression =
       Exp.construct ~loc (mkloc_lid (Longident.Lident (if b then "true" else "false")) loc) None
   | Exp_lit Lit_unit ->
       Exp.construct ~loc (mkloc_lid (Longident.Lident "()") loc) None
+  | Exp_lit (Lit_uint64 s) ->
+      let fn_lid = ldot ~loc (ldot ~loc (Longident.Lident "Xcaml_prelude") "Xc_uint64") "of_literal" in
+      Exp.apply ~loc (Exp.ident ~loc (mkloc_lid fn_lid loc)) [(Nolabel, Exp.constant ~loc (Const.string ~loc s))]
+  | Exp_lit (Lit_uint32 s) ->
+      let fn_lid = ldot ~loc (ldot ~loc (Longident.Lident "Xcaml_prelude") "Xc_uint32") "of_literal" in
+      Exp.apply ~loc (Exp.ident ~loc (mkloc_lid fn_lid loc)) [(Nolabel, Exp.constant ~loc (Const.string ~loc s))]
   | Exp_lit lit ->
       Exp.constant ~loc (lower_const loc lit)
   | Exp_path p ->
@@ -450,13 +560,18 @@ let rec lower_expr ctx (e : expr) : Parsetree.expression =
           Exp.apply ~loc fn_e [(Nolabel, packed)]
       end
   | Exp_unary (op, sub) ->
-      let op_name =
+      let op_lid =
         match op with
-        | Un_neg -> "~-"
-        | Un_fneg -> "~-."
-        | Un_not -> "not"
+        | Un_neg ->
+            begin match infer_expr_num_kind ctx sub with
+            | Some N_float -> Longident.Lident "~-."
+            | Some N_int64 -> ldot ~loc (ldot ~loc (Longident.Lident "Xcaml_prelude") "Xc_int64") "neg"
+            | _ -> Longident.Lident "~-"
+            end
+        | Un_fneg -> Longident.Lident "~-."
+        | Un_not -> Longident.Lident "not"
       in
-      let op_e = Exp.ident ~loc (mkloc_lid (Longident.Lident op_name) loc) in
+      let op_e = Exp.ident ~loc (mkloc_lid op_lid loc) in
       Exp.apply ~loc op_e [(Nolabel, lower_expr ctx sub)]
   | Exp_binary (Op_pipe, lhs, rhs) ->
       (* `x |> f` lowers to `f(x)` using XCaml's 1-arg pack *)
@@ -464,7 +579,13 @@ let rec lower_expr ctx (e : expr) : Parsetree.expression =
       let packed = lower_pack_args ctx loc [lhs] lower_expr in
       Exp.apply ~loc fn_e [(Nolabel, packed)]
   | Exp_binary (op, lhs, rhs) ->
-      let op_e = Exp.ident ~loc (mkloc_lid (Longident.Lident (ocaml_binop_ident op)) loc) in
+      let num_k =
+        match infer_expr_num_kind ctx lhs with
+        | Some k -> Some k
+        | None -> infer_expr_num_kind ctx rhs
+      in
+      let op_lid = resolve_binop_lid loc num_k op in
+      let op_e = Exp.ident ~loc (mkloc_lid op_lid loc) in
       Exp.apply ~loc op_e [(Nolabel, lower_expr ctx lhs); (Nolabel, lower_expr ctx rhs)]
   | Exp_if (cond, t_br, e_br) ->
       Exp.ifthenelse ~loc
@@ -485,6 +606,34 @@ let rec lower_expr ctx (e : expr) : Parsetree.expression =
         ) arms
       in
       Exp.match_ ~loc (lower_expr ctx scrut) cases
+  | Exp_handle (body_expr, arms) ->
+      let has_value_arm = List.exists (function Harm_value _ -> true | Harm_effect _ -> false) arms in
+      let cases =
+        List.map (function
+          | Harm_value arm ->
+              let bound = pattern_bound_vars arm.arm_pat in
+              let ctx' = { ctx with mut_vars = StringSet.diff ctx.mut_vars bound } in
+              Exp.case
+                (lower_pattern ctx arm.arm_pat)
+                ?guard:(Option.map (lower_expr ctx') arm.arm_guard)
+                (lower_expr ctx' arm.arm_body)
+          | Harm_effect h ->
+              let bound = StringSet.add h.he_k.txt (pattern_bound_vars h.he_pat) in
+              let ctx' = { ctx with mut_vars = StringSet.diff ctx.mut_vars bound } in
+              let eff_pat = lower_pattern ctx h.he_pat in
+              let k_pat = Pat.var ~loc:h.he_k.loc (mkloc_str h.he_k.txt h.he_k.loc) in
+              let pat = Pat.effect_ ~loc:h.he_loc eff_pat k_pat in
+              Exp.case pat (lower_expr ctx' h.he_body)
+        ) arms
+      in
+      let cases =
+        if has_value_arm then cases
+        else
+          let vpat = Pat.var ~loc (mkloc_str "__xc_hval" loc) in
+          let vexp = Exp.ident ~loc (mkloc_lid (Longident.Lident "__xc_hval") loc) in
+          Exp.case vpat vexp :: cases
+      in
+      Exp.match_ ~loc (lower_expr ctx body_expr) cases
   | Exp_tuple es ->
       Exp.tuple ~loc (List.map (fun x -> (None, lower_expr ctx x)) es)
   | Exp_list es ->
@@ -520,7 +669,18 @@ and lower_function_expr ctx loc params ret_ty body : Parsetree.expression =
     List.fold_left (fun acc p -> StringSet.union acc (pattern_bound_vars p.param_pat))
       StringSet.empty params
   in
-  let ctx' = { ctx with mut_vars = StringSet.diff ctx.mut_vars param_vars } in
+  let num_vars =
+    List.fold_left (fun nv p ->
+      match p.param_pat.pat_desc, p.param_ty with
+      | Pat_var v, Some ty ->
+          (match num_kind_of_type_expr ty with
+           | Some k -> StringMap.add v.txt k nv
+           | None -> StringMap.remove v.txt nv)
+      | Pat_var v, None -> StringMap.remove v.txt nv
+      | _ -> nv
+    ) ctx.num_vars params
+  in
+  let ctx' = { ctx with mut_vars = StringSet.diff ctx.mut_vars param_vars; num_vars } in
   let pack_pat = lower_pack_pattern ctx loc params in
   let fparam = { pparam_loc = loc; pparam_desc = Pparam_val (Nolabel, None, pack_pat) } in
   let ret_constraint = Option.map (fun t -> Pconstraint (lower_type ctx' t)) ret_ty in
@@ -566,7 +726,20 @@ and lower_block ctx loc stmts tail : Parsetree.expression =
               if is_mut then StringSet.union ctx.mut_vars bound
               else StringSet.diff ctx.mut_vars bound
             in
-            let ctx' = { ctx with mut_vars } in
+            let num_vars =
+              match pat.pat_desc with
+              | Pat_var v ->
+                  let k_opt =
+                    match ty with
+                    | Some t -> num_kind_of_type_expr t
+                    | None -> infer_expr_num_kind ctx rhs
+                  in
+                  (match k_opt with
+                   | Some k -> StringMap.add v.txt k ctx.num_vars
+                   | None -> StringMap.remove v.txt ctx.num_vars)
+              | _ -> ctx.num_vars
+            in
+            let ctx' = { ctx with mut_vars; num_vars } in
             Exp.let_ ~loc:st.stmt_loc Nonrecursive [Vb.mk ~loc:st.stmt_loc pat' rhs_e] (go ctx' rest)
         | Stmt_fn f ->
             let is_rec = StringSet.mem f.fn_name.txt (free_vars_fn f) in
@@ -663,9 +836,23 @@ let lower_fn_group ctx (fns : fn_decl list) : Parsetree.structure_item list =
       Str.value ~loc:f.fn_loc flag [lower_fn_binding ctx f]
     ) fns
 
+let lower_effect_decl ctx (ed : effect_decl) : Parsetree.structure_item =
+  let loc = ed.eff_loc in
+  let eff_t_lid = ldot ~loc (ldot ~loc (Longident.Lident "Stdlib") "Effect") "t" in
+  let ret_ty = Typ.constr ~loc (mkloc_lid eff_t_lid loc) [lower_type ctx ed.eff_ret] in
+  let args = Pcstr_tuple (List.map (lower_type ctx) ed.eff_args) in
+  let ext_ctor =
+    Te.decl ~loc ~args ~res:ret_ty (mkloc_str ed.eff_name.txt ed.eff_name.loc)
+  in
+  let type_ext =
+    Te.mk ~loc ~params:[(Typ.any ~loc (), (NoVariance, NoInjectivity))]
+      (mkloc_lid eff_t_lid loc) [ext_ctor]
+  in
+  Str.type_extension ~loc type_ext
+
 (** Lower a full XCaml program into an OCaml 5.5.2 Parsetree.structure.
     [extra_imports] allows the module resolver to override import kind (module vs item).
-    [emit_main_call] appends `let () = main __Xc0` when [fn main()] exists. *)
+    [emit_main_call] appends `let () = main Xc_pack0` when [fn main()] exists. *)
 let lower_program
     ?(extra_imports=StringMap.empty)
     ?(emit_main_call=false)
@@ -673,7 +860,33 @@ let lower_program
     (prog : program) : Parsetree.structure =
   let base_imports = build_import_map prog.prog_items in
   let imports = StringMap.union (fun _ _ right -> Some right) base_imports extra_imports in
-  let ctx = { empty_ctx with imports } in
+  (* Pre-collect numeric types of record fields and top-level function return types for unified arithmetic *)
+  let num_fields, fn_ret_nums, top_num_vars =
+    List.fold_left (fun (nf, fr, nv) item ->
+      match item with
+      | Item_type { td_rhs = Type_record fields; _ } ->
+          let nf' = List.fold_left (fun m rf ->
+            match num_kind_of_type_expr rf.rf_ty with
+            | Some k -> StringMap.add rf.rf_name.txt k m
+            | None -> m
+          ) nf fields in
+          (nf', fr, nv)
+      | Item_fn f ->
+          let fr' = match f.fn_ret_ty with
+            | Some rt -> (match num_kind_of_type_expr rt with Some k -> StringMap.add f.fn_name.txt k fr | None -> fr)
+            | None -> fr
+          in
+          (nf, fr', nv)
+      | Item_let tl ->
+          let nv' = match tl.tl_pat.pat_desc, tl.tl_ty with
+            | Pat_var v, Some t -> (match num_kind_of_type_expr t with Some k -> StringMap.add v.txt k nv | None -> nv)
+            | _ -> nv
+          in
+          (nf, fr, nv')
+      | _ -> (nf, fr, nv)
+    ) (StringMap.empty, StringMap.empty, StringMap.empty) prog.prog_items
+  in
+  let ctx = { empty_ctx with imports; num_fields; fn_ret_nums; num_vars = top_num_vars } in
   let loc0 = Location.in_file prog.prog_file in
   (* Always open Xcaml_prelude at top of every XCaml unit *)
   let open_prelude =
@@ -681,7 +894,6 @@ let lower_program
       (Opn.mk ~loc:loc0
          (Mod.ident ~loc:loc0 (mkloc_lid (Longident.Lident "Xcaml_prelude") loc0)))
   in
-  (* Also suppress OCaml's unused-value/constructor noise internally if needed? No, keep warnings active so XCaml captures them! *)
   let groups = group_top_items prog.prog_items in
   let body_items =
     List.concat_map (function
@@ -689,6 +901,8 @@ let lower_program
       | `TypeGroup tds ->
           let loc = span_merge (List.hd tds).td_loc (List.hd (List.rev tds)).td_loc in
           [Str.type_ ~loc Recursive (List.map (lower_type_decl ctx) tds)]
+      | `Other (Item_effect ed) ->
+          [lower_effect_decl ctx ed]
       | `Other (Item_let tl) ->
           let rhs = lower_expr ctx tl.tl_rhs in
           let rhs = match tl.tl_ty with Some t -> Exp.constraint_ ~loc:tl.tl_rhs.exp_loc rhs (lower_type ctx t) | None -> rhs in
