@@ -9,8 +9,8 @@
 - **Go-style batteries-included standard library — written in XCaml itself** — 18 `std::*` modules in [`xcaml/stdlib/`](xcaml/stdlib/) compiled with `xcamlc` into native code: JSON, Hex/Base64, paths, filesystem, processes, TCP sockets + HTTP/1.1 GET, time, env, collections, and multicore sync.
 - **First-class AI coding agent UX** — deterministic `--json` diagnostics, machine-applicable `xcaml fix`, and semantic Typedtree queries (`xcaml type-of`, `xcaml symbols`, `xcaml explain`).
 
-> **Read the Book:** [**The XCaml Programming Language**](book/src/SUMMARY.md) (12 chapters in [`book/`](book/) + interactive web reader at [`website/book/index.html`](website/book/index.html))  
-> **Website:** [`website/index.html`](website/index.html) (auto-deployed via GitHub Pages)
+> **Website:** [zksecurity.github.io/xcaml](https://zksecurity.github.io/xcaml/) ([source](website/index.html))  
+> **Read the Book:** [**The XCaml Programming Language**](https://zksecurity.github.io/xcaml/book/) (12 chapters in [`book/`](book/), auto-deployed to GitHub Pages)
 
 ---
 

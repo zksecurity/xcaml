@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'website/**'
+      - 'book/**'
+      - 'scripts/build_book_html.py'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -25,6 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Rebuild interactive XCaml Book HTML
+        run: python3 scripts/build_book_html.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
