@@ -293,7 +293,7 @@
             Native speed.
           </h1>
           <p class="lead">
-            XCaml is an independent, garbage-collected functional language built directly on the OCaml 5.5.2 compiler backend — bringing readable syntax, algebraic effects, multicore domains, multi-span diagnostics, and a Cargo-style CLI to both humans and AI coding agents.
+            XCaml is an independent, garbage-collected functional language built directly on the OCaml 5.5.2 compiler backend — bringing readable syntax, algebraic effects, multicore domains, a batteries-included Go &amp; Rust–inspired standard library, multi-span diagnostics, and a Cargo-style CLI to both humans and AI coding agents.
           </p>
 
           <div class="install-box">
@@ -458,40 +458,40 @@
       <div class="container">
         <div class="sec-head">
           <div class="sec-eyebrow">Batteries-Included Stdlib · Written in XCaml</div>
-          <h2>39 cohesive <code>std::*</code> modules — Go-style practicality, written in XCaml itself</h2>
-          <p class="sec-desc">XCaml's entire standard library lives in <code>xcaml/stdlib/*.xc</code> and compiles with <code>xcamlc</code> into native code — including AES-GCM, ChaCha20-Poly1305, SHA-256/HKDF/PBKDF2, DEFLATE/GZIP/ZLIB, TAR &amp; ZIP archives, HTTP/1.1 client &amp; server, JSON, CSV, Regex, UTF-8/HTML/templates, multicore channels &amp; contexts, CLI flags, and structured logging.</p>
+          <h2>45 hierarchical <code>std::*</code> modules — Go &amp; Rust ergonomics, written in XCaml itself</h2>
+          <p class="sec-desc">XCaml's entire standard library lives in <code>stdlib/&lt;category&gt;/*.xc</code> across 13 namespaces and compiles with <code>xcamlc</code> into native code — covering AES-GCM, ChaCha20-Poly1305, DEFLATE/GZIP/ZLIB, TAR/ZIP, HTTP/1.1, JSON/CSV/Regex/Templates, Rust's <code>Vec</code>/<code>HashSet</code>/<code>Deque</code>/<code>Heap</code>/<code>iter</code>/<code>BufReader</code>, and multicore channels &amp; contexts.</p>
         </div>
 
         <div class="cards-3" style="margin-bottom: 24px;">
           <div class="card">
-            <span class="card-badge">std::aes · std::chacha · std::crypto · std::hash</span>
+            <span class="card-badge">std::crypto::*</span>
             <h3>Modern Crypto &amp; Hashing</h3>
-            <p>Pure-XCaml FIPS 197 AES-GCM, RFC 8439 ChaCha20-Poly1305, SHA-256, HMAC, HKDF, PBKDF2, <code>uuid_v4</code>, CRC-32, FNV-1a, and Adler-32.</p>
+            <p>Pure-XCaml <code>std::crypto::{sha256, aes, chacha, hash}</code>: FIPS 197 AES-GCM, RFC 8439 ChaCha20-Poly1305, SHA-256, HMAC, HKDF, PBKDF2, <code>uuid_v4</code>, CRC-32, FNV-1a.</p>
           </div>
           <div class="card">
-            <span class="card-badge">std::compress · std::archive · std::bytes</span>
-            <h3>Compression &amp; Archives</h3>
-            <p>RFC 1951 DEFLATE (LZ77 + fixed/dynamic Huffman), GZIP, ZLIB, POSIX ustar TAR, DEFLATE ZIP, and big/little-endian binary codecs.</p>
+            <span class="card-badge">std::collections::* · std::core::*</span>
+            <h3>Rust-Grade Collections &amp; Iterators</h3>
+            <p>Resizable <code>Vec&lt;T&gt;</code>, <code>HashMap</code>, <code>HashSet</code>, ring-buffer <code>Deque</code>, binary <code>Heap</code>, rich <code>Option</code>/<code>Result</code> combinators, and <code>std::core::iter</code> pipelines.</p>
           </div>
           <div class="card">
-            <span class="card-badge">std::http · std::url · std::net · std::html · std::template</span>
-            <h3>Web, Networking &amp; Templates</h3>
-            <p>HTTP/1.1 client &amp; server, RFC 3986 URLs, raw TCP sockets, HTML entity escaping, and Go-style auto-escaping templates.</p>
+            <span class="card-badge">std::compress · std::archive · std::encoding::*</span>
+            <h3>Compression, Archives &amp; Formats</h3>
+            <p>RFC 1951 DEFLATE (LZ77 + Huffman), GZIP, ZLIB, POSIX ustar TAR, ZIP, JSON, RFC 4180 CSV, Hex, Base64, and binary endian codecs.</p>
           </div>
           <div class="card">
-            <span class="card-badge">std::json · std::csv · std::regex · std::utf8 · std::encoding</span>
-            <h3>Parsing, Text &amp; Unicode</h3>
-            <p>Pure-XCaml JSON &amp; RFC 4180 CSV parsers, regex engine, strict RFC 3629 UTF-8 codecs, Hex, and Base64.</p>
+            <span class="card-badge">std::net::* · std::text::*</span>
+            <h3>Web, Regex, UTF-8 &amp; Templates</h3>
+            <p>HTTP/1.1 client &amp; server, RFC 3986 URLs, TCP sockets, pure-XCaml regex engine, strict RFC 3629 UTF-8, HTML escaping, and auto-escaping templates.</p>
           </div>
           <div class="card">
-            <span class="card-badge">std::sync · std::chan · std::context</span>
-            <h3>Multicore Channels &amp; Contexts</h3>
-            <p>OCaml 5.5 OS-thread <code>Domain</code>s, Go-style buffered &amp; rendezvous channels (<code>chan::make</code>), and cancellable/timeout contexts.</p>
+            <span class="card-badge">std::sync::*</span>
+            <h3>Multicore Channels, Locks &amp; Contexts</h3>
+            <p>OCaml 5.5 OS-thread <code>Domain</code>s, <code>WaitGroup</code>, <code>Once</code>, <code>RwLock</code>, Go-style buffered &amp; rendezvous channels, and cancellable/timeout contexts.</p>
           </div>
           <div class="card">
-            <span class="card-badge">std::flag · std::fmt · std::log · std::fs · std::process · std::sort</span>
-            <h3>CLI, OS &amp; Everyday Batteries</h3>
-            <p>Go-style CLI flags, <code>fmt::sprintf</code>, structured logging, typed <code>Result</code> file I/O, subprocess capture, binary search, and PRNG.</p>
+            <span class="card-badge">std::io::* · std::os::* · std::math::*</span>
+            <h3>Buffered I/O, RFC 3339 Time &amp; OS</h3>
+            <p><code>BufReader</code>/<code>BufWriter</code>/<code>Scanner</code>, typed <code>Result</code> filesystem, subprocess capture, CLI flags, structured logging, RFC 3339 <code>DateTime</code>, and PRNG/sort.</p>
           </div>
         </div>
 

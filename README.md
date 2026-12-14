@@ -6,7 +6,7 @@
 
 - **OCaml 5.5.2 at the core** — Hindley–Milner type inference, algebraic data types, exhaustive pattern matching, native algebraic effect handlers, multicore `Domain`s, and a battle-tested GC.
 - **Rust-grade ergonomics** — parenthesized calls with strict arity (zero accidental partial application), private-by-default directory modules, Cargo project conventions (`src/lib.xc`, `src/main.xc`, `src/bin/`, `examples/`, `tests/`), `xcamlup` toolchain manager, built-in `xcaml fmt` / `xcaml lint` / `xcaml fix`, and multi-span provenance diagnostics.
-- **Go-style batteries-included standard library — written in XCaml itself** — **39 `std::*` modules** in [`xcaml/stdlib/`](xcaml/stdlib/) compiled with `xcamlc` into native code: FIPS 197 AES-GCM, RFC 8439 ChaCha20-Poly1305, SHA-256/HMAC/HKDF/PBKDF2, RFC 1951 DEFLATE/GZIP/ZLIB, TAR & ZIP archives, HTTP/1.1 client & server, URLs, JSON, CSV, regex, UTF-8/HTML/templates, Go-style multicore channels & contexts, CLI flags, `fmt::sprintf`, structured logging, PRNG, binary search/sort, filesystem, processes, and TCP sockets.
+- **Go & Rust–inspired batteries-included standard library — written in XCaml itself** — **45 hierarchically organized `std::*` modules** in [`stdlib/`](stdlib/) (`std::crypto::aes`, `std::encoding::json`, `std::collections::vec`, `std::net::http`, `std::io::bufio`, `std::sync::chan`, ...) compiled with `xcamlc` into native code: FIPS 197 AES-GCM, RFC 8439 ChaCha20-Poly1305, SHA-256/HMAC/HKDF/PBKDF2, RFC 1951 DEFLATE/GZIP/ZLIB, TAR & ZIP archives, HTTP/1.1 client & server, URLs, JSON, CSV, regex, UTF-8/HTML/templates, `Vec`/`HashSet`/`Deque`/`Heap`, `iter` combinators, `BufReader`/`BufWriter`, multicore channels/`WaitGroup`/`Once`/`RwLock`/contexts, RFC 3339 `DateTime`, CLI flags, `fmt::sprintf`, and structured logging.
 - **First-class AI coding agent UX** — deterministic `--json` diagnostics, machine-applicable `xcaml fix`, and semantic Typedtree queries (`xcaml type-of`, `xcaml symbols`, `xcaml explain`).
 
 > **Website:** [zksecurity.github.io/xcaml](https://zksecurity.github.io/xcaml/) ([source](website/index.html))  
@@ -107,19 +107,17 @@ xcamlup show
 ### Option 2: Build from Source
 
 ```bash
-# 1. Configure and build the underlying OCaml 5.5.2 compiler (with compiler-libs)
-./configure --prefix="$(pwd)/_install"
-make -j"$(nproc)"
-make install
+# 1. Build the forked OCaml 5.5.2 backend (in ocaml/) once into _install/
+make ocaml
 
-# 2. Build xcamlc, xcaml, xcamlup, runtime prelude, and all 18 XCaml stdlib modules
-make -C xcaml
+# 2. Build xcamlc, xcaml, xcamlup, runtime prelude, and all 45 hierarchical stdlib modules
+make
 
 # 3. Link your local build into xcamlup (optional)
 ./_install/bin/xcamlup toolchain link local-dev ./_install
 
-# 4. Run the full XCaml test suite
-make -C xcaml test
+# 4. Run the full XCaml test suite (48 tests)
+make test
 ```
 
 ### Create, Run, Format, Lint, and Ship
@@ -160,51 +158,25 @@ No Dune, no opam, no `.mli` files, no formatter config debates.
 
 ---
 
-## Batteries-Included Standard Library (Written in XCaml)
+## Batteries-Included Standard Library (45 Modules in Pure XCaml)
 
 XCaml uses a **two-tier standard library architecture** (see [RFC 0005](docs/rfcs/0005-batteries-included-stdlib-in-xcaml.md)):
-1. **Tier 1 (`xcaml/runtime/xcaml_prelude.ml`)** — Minimal compiler runtime (arity packs `__xc_0..12`, core `Option`/`Result`/fixed-width integer representations, and thin OS/Unix/Domain primitives in `rt::*`).
-2. **Tier 2 (`xcaml/stdlib/*.xc`)** — **39 cohesive `std::*` modules written directly in XCaml** (translated from Go's standard library) and compiled by `xcamlc` into `xcaml_std.cmxa`:
+1. **Tier 1 ([`runtime/xcaml_prelude.ml`](runtime/xcaml_prelude.ml))** — Minimal compiler runtime (arity packs `__xc_0..12`, core `Option`/`Result`/fixed-width integer representations, and thin OS/Unix/Domain/Condition primitives in `rt::*`).
+2. **Tier 2 ([`stdlib/`](stdlib/))** — **45 pure-XCaml modules organized hierarchically** across 13 Go & Rust–inspired namespaces (both nested paths like `use std::crypto::aes;` and short aliases like `use std::json;` resolve to the same native compilation unit):
 
-| Module | Go Equivalent | What's Included |
+| Namespace | Modules (`stdlib/<cat>/*.xc`) | What's Included |
 | --- | --- | --- |
-| `std::crypto` | `crypto/sha256`, `hmac`, `subtle`, `rand` | Pure-XCaml FIPS 180-4 `sha256_bytes`/`sha256_hex`, RFC 2104 `hmac_sha256_bytes`/`hmac_sha256_hex`, `constant_time_eq`, `random_bytes`/`random_hex`, `uuid_v4` |
-| `std::aes` | `crypto/aes`, `crypto/cipher` | Pure-XCaml FIPS 197 AES-128/192/256, AES-CTR (`ctr_xor`), NIST SP 800-38D AES-GCM AEAD (`gcm_seal`/`gcm_open`) |
-| `std::chacha` | `chacha20poly1305`, `hkdf`, `pbkdf2` | Pure-XCaml RFC 8439 ChaCha20, Poly1305, ChaCha20-Poly1305 AEAD (`aead_seal`/`aead_open`), RFC 5869 `hkdf_sha256`, RFC 2898 `pbkdf2_hmac_sha256` |
-| `std::compress` | `compress/flate`, `gzip`, `zlib` | Pure-XCaml RFC 1951 DEFLATE (LZ77 + fixed/dynamic Huffman), RFC 1950 ZLIB, RFC 1952 GZIP |
-| `std::archive` | `archive/tar`, `archive/zip` | Pure-XCaml POSIX ustar TAR (`tar_create`/`tar_extract`) and DEFLATE ZIP (`zip_create`/`zip_extract`) |
-| `std::hash` | `hash/fnv`, `crc32`, `adler32` | Pure-XCaml `fnv1a_32`, `fnv1a_64`, IEEE `crc32_ieee`, RFC 1950 `adler32` |
-| `std::bytes` | `bytes` / `encoding/binary` | Byte sequences, `xor`, `index_byte`, big/little-endian codecs (`put_u16/u32/u64_be/le`, `get_u16/u32/u64_be/le`) |
-| `std::url` | `net/url` | RFC 3986 `parse`, `to_string`, `effective_port`, `query_escape`/`query_unescape`, `parse_query`/`encode_query` |
-| `std::http` | `net/http` | Pure-XCaml HTTP/1.1 client & server (`get`, `post`, `request`, `serve_once`, `parse_request`, `parse_response`, `format_response`, `json_response`, `header_get`) |
-| `std::utf8` | `unicode/utf8` | Strict RFC 3629 `valid`, `decode_rune`, `encode_rune`, `rune_count`, `runes`, `from_runes` |
-| `std::html` | `html` | `escape_string`, `unescape_string` (named + decimal/hex numeric entities) |
-| `std::template` | `text/template`, `html/template` | `render` & auto-escaping `render_html` (`{{ .path }}`, `if`/`else`, `range`, `raw`, comments) |
-| `std::json` | `encoding/json` | Pure-XCaml recursive-descent `parse`, `stringify`, `Json` ADT, `get`, `as_string`, `as_number`, `as_bool`, `as_array` |
-| `std::csv` | `encoding/csv` | Pure-XCaml RFC 4180 `parse`, `parse_with_delimiter`, `stringify`, `stringify_row` |
-| `std::encoding` | `encoding/hex`, `base64` | Pure-XCaml `hex_encode`/`hex_decode`, RFC 4648 `base64_encode`/`base64_decode` |
-| `std::regex` | `regexp` | Pure-XCaml regex engine (`compile`, `is_match`, `find`, `find_all`, `replace_all`, `split`) |
-| `std::chan` | Go `chan T` | Multicore buffered & unbuffered synchronous rendezvous channels (`make`, `send`, `try_send`, `recv`, `try_recv`, `close`, `drain`) |
-| `std::context` | `context` | Cancellation, deadlines/timeouts, and request-scoped values (`background`, `with_cancel`, `with_timeout_ms`, `with_value`, `cancel`, `err`, `is_done`, `value`) |
-| `std::flag` | `flag` | CLI argument parser (`parse`, `get_string`, `get_int`, `get_bool`, `has`, `args`) |
-| `std::fmt` | `fmt` | `sprintf` (`%s`, `%d`, `%f`, `%b`, `%x`, `%X`, `%q`, `%%`), `printf`, `println_fmt`, `quote` |
-| `std::log` | `log` / `log/slog` | Structured logger (`new_logger`, `set_level`, `debug`/`info`/`warn`/`error`, `log_fields`) |
-| `std::rand` | `math/rand/v2` | SplitMix64 + XorShift64\* PRNG (`new_rng`, `from_time`, `next_u64`, `int_range`, `next_float`, `shuffle`, `choose`) |
-| `std::sort` | `sort` / `slices` | `sort_ints`, `sort_floats`, `sort_strings`, `sort_by`, `is_sorted_ints`, `binary_search_int`, `binary_search_by`, `compact` |
-| `std::list` | `slices` | `length`, `head`, `tail`, `rev`, `append`, `concat`, `map`, `filter`, `flat_map`, `fold`, `any`, `all`, `find`, `sum`, `range`, `take`, `drop`, `zip`, `enumerate`, `sort`, `dedup` |
-| `std::string` | `strings` / `strconv` | `length`, `trim`, `split`, `join`, `contains`, `starts_with`, `ends_with`, `index_of`, `replace`, `slice`, `repeat`, `pad_left`, `pad_right`, `to_upper`, `to_lower`, `lines`, `to_int`, `to_float` |
-| `std::math` | `math` | `abs`, `min`, `max`, `clamp`, `pow`, `gcd`, `lcm`, `sqrt`, `floor`, `ceil`, `sin`, `cos`, `log`, `exp`, `pi`, `e` |
-| `std::convert` | `strconv` | Checked & infallible conversions across `Int`, `Int64`, `UInt64`, `UInt32`, `Float`, `String` |
-| `std::path` | `path/filepath` | `join`, `basename`, `dirname`, `extension`, `is_absolute`, `normalize` |
-| `std::collections` | `maps` | Mutable `HashMap` (`new_map`, `insert`, `get`, `contains`, `remove`, `keys`, `entries`, `length`) |
-| `std::io` | `io` | `println`, `print`, `eprintln`, `read_line` |
-| `std::fs` | `os` | `read_to_string`, `write_string`, `append_string`, `exists`, `is_dir`, `list_dir`, `mkdir_all`, `copy_file`, `remove_file` |
-| `std::env` | `os` | `args`, `get`, `get_or`, `cwd`, `temp_dir`, `home_dir`, `os_name` |
-| `std::time` | `time` | `now_unix_secs`, `now_unix_millis`, `monotonic_ms`, `elapsed_ms`, `sleep_ms` |
-| `std::process` | `os/exec` | `run`, `capture` (stdout + exit code), `exit` |
-| `std::net` | `net` | TCP client/server (`tcp_connect`, `tcp_listen`, `tcp_accept`, `tcp_read`, `tcp_read_all`, `tcp_write`, `tcp_close`) + `http_get` |
-| `std::sync` | `sync` | Native OCaml 5.5 multicore `Domain` (`spawn`, `join`), `Atomic`, `Mutex` |
-| `std::option` / `std::result` / `std::testing` | `errors` / `testing` | Combinators for `Option`/`Result` and test assertions |
+| **`std::core::*`** | `option`, `result`, `convert`, `iter` | Rust-grade `Option`/`Result` combinators (`unwrap_or_else`, `map_or`, `zip`, `flatten`, `transpose`), checked numeric conversions, and `iter` pipelines (`chunk`, `windows`, `partition`, `group_by`, `scan`, `filter_map`, `min_by`/`max_by`) |
+| **`std::collections::*`** | `list`, `vec`, `hashmap`, `hashset`, `deque`, `heap` | Immutable `List<T>`, resizable `Vec<T>`, `HashMap<K,V>`, `HashSet<T>` (set algebra), O(1) ring-buffer `Deque<T>`, and binary priority-queue `Heap<T>` |
+| **`std::crypto::*`** | `sha256`, `aes`, `chacha`, `hash` | Pure-XCaml FIPS 180-4 SHA-256 & HMAC-SHA256, FIPS 197 AES-128/192/256 + CTR + AES-GCM, RFC 8439 ChaCha20-Poly1305 AEAD, HKDF-SHA256, PBKDF2, `uuid_v4`, CRC-32, FNV-1a, Adler-32 |
+| **`std::encoding::*`** | `json`, `csv`, `codec`, `bytes` | Pure-XCaml JSON & RFC 4180 CSV parsers/serializers, Hex & RFC 4648 Base64 codecs, byte ops, and big/little-endian `u16`/`u32`/`u64` binary codecs |
+| **`std::compress` / `archive`** | `compress`, `archive` | Pure-XCaml RFC 1951 DEFLATE (LZ77 + fixed/dynamic Huffman), ZLIB, GZIP, POSIX ustar TAR, and DEFLATE ZIP |
+| **`std::net::*`** | `tcp`, `http`, `url` | Raw TCP client/server sockets, pure-XCaml HTTP/1.1 client & server (`get`, `post`, `serve_once`, `json_response`), and RFC 3986 URL + query codecs |
+| **`std::text::*`** | `string`, `fmt`, `regex`, `template`, `utf8`, `html` | String utilities, `fmt::sprintf`, pure-XCaml regex engine, Go-style `text/template` + auto-escaping `html/template`, strict RFC 3629 UTF-8, and HTML entity codecs |
+| **`std::io::*`** | `io`, `bufio`, `fs`, `path` | Console I/O, `BufReader`/`BufWriter`/`scan_lines`/`scan_words`, typed `Result` filesystem ops, and POSIX path normalization |
+| **`std::os::*`** | `env`, `process`, `flag`, `log`, `time` | Env vars, subprocess stdout capture, Go-style CLI flags, structured key-value logging, monotonic clocks, `Duration` helpers, and UTC RFC 3339 `DateTime` |
+| **`std::sync::*`** | `sync`, `chan`, `context` | Native OCaml 5.5 multicore `Domain`, `Atomic`, `Mutex`, `WaitGroup`, `Once`, `RwLock<T>`, Go-style buffered & unbuffered rendezvous channels (`chan`), and cancellable/timeout `Context` |
+| **`std::math::*` / `testing`** | `math`, `rand`, `sort`, `testing` | Integer/float math (`gcd`/`lcm`), SplitMix64 + XorShift64\* PRNG, sorting & binary search, and test assertions |
 
 ---
 

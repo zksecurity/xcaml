@@ -1,8 +1,33 @@
 # 7. The Batteries-Included Standard Library
 
-Inspired by Go's standard library, XCaml ships with **39 cohesive `std::*` modules written in XCaml itself** (compiled into `xcaml_std.cmxa` and linked automatically). You don't need third-party packages just to compress GZIP/ZLIB/DEFLATE, pack TAR/ZIP archives, encrypt with AES-GCM or ChaCha20-Poly1305, derive keys with HKDF/PBKDF2, parse JSON/CSV/HTML/UTF-8, render auto-escaping templates, run regular expressions, serve or call HTTP/1.1, pass messages across multicore channels, or propagate cancellation contexts.
+Inspired by Go's batteries-included practicality and Rust's type-safe collections, XCaml ships with **45 pure-XCaml `std::*` modules organized into 13 hierarchical namespaces** under `stdlib/<category>/*.xc` (compiled into `xcaml_std.cmxa` and linked automatically). Both full nested imports (`use std::crypto::aes;`, `use std::collections::vec;`, `use std::encoding::json;`) and ergonomic top-level aliases (`use std::json;`, `use std::list;`) resolve cleanly.
 
-## Module Reference (39 Modules)
+## Module Reference (45 Modules across 13 Namespaces)
+
+### `std::core::*` & `std::collections::*`
+
+| Module | Equivalent | Highlights |
+|---|---|---|
+| `std::core::option` (`std::option`) | Rust `Option` | `is_some`, `unwrap_or`, `unwrap_or_else`, `map`, `map_or`, `and_then`, `or_else`, `ok_or`, `zip`, `flatten`, `xor` |
+| `std::core::result` (`std::result`) | Rust `Result` | `is_ok`, `unwrap_or`, `unwrap_or_else`, `map`, `map_err`, `map_or`, `and_then`, `or_else`, `flatten`, `transpose`, `ok`, `err` |
+| `std::core::iter` (`std::iter`) | Rust `Iterator` | `chunk`, `windows`, `partition`, `group_by`, `zip_with`, `unzip`, `find_map`, `filter_map`, `position`, `take_while`, `skip_while`, `min_by`, `max_by`, `scan`, `intersperse`, `step_by` |
+| `std::core::convert` (`std::convert`) | `strconv` | Checked & infallible conversions across `Int`, `Int64`, `UInt64`, `UInt32`, `Float`, `String` |
+| `std::collections::list` (`std::list`) | `slices` | `map`, `filter`, `fold`, `flat_map`, `zip`, `enumerate`, `take`, `drop`, `range`, `sort`, `dedup` |
+| `std::collections::vec` (`std::vec`) | Rust `Vec<T>` | Resizable array: `new`, `with_capacity`, `from_list`, `push`, `pop`, `get`, `set`, `reverse`, `map`, `filter`, `fold`, `slice`, `sort_by` |
+| `std::collections::hashmap` (`std::collections`) | Rust `HashMap` | `new_map`, `insert`, `get`, `contains`, `remove`, `keys`, `entries`, `length` |
+| `std::collections::hashset` (`std::hashset`) | Rust `HashSet` | `new`, `from_list`, `insert`, `remove`, `contains`, `union`, `intersection`, `difference`, `is_subset` |
+| `std::collections::deque` (`std::deque`) | Rust `VecDeque` | O(1) circular ring buffer: `push_front`, `push_back`, `pop_front`, `pop_back`, `front`, `back`, `get` |
+| `std::collections::heap` (`std::heap`) | Rust `BinaryHeap` / Go `container/heap` | Priority queue: `new(cmp)`, `min_int_heap`, `max_int_heap`, `push`, `pop`, `peek`, `to_sorted_list` |
+
+### `std::io::*`, `std::os::*` & `std::sync::*`
+
+| Module | Equivalent | Highlights |
+|---|---|---|
+| `std::io::bufio` (`std::bufio`) | Rust `BufReader`/`BufWriter` + Go `bufio` | `reader_from_string`, `reader_from_file`, `read_line`, `read_until`, `scan_lines`, `scan_words`, `writer_new`, `write_line`, `flush_to_file` |
+| `std::sync` | Go `sync` / Rust `std::sync` | `Domain` (`spawn`/`join`), `Atomic`, `Mutex`, `WaitGroup`, `Once`, `RwLock<T>` |
+| `std::sync::chan` (`std::chan`) | Go `chan T` | Multicore buffered & unbuffered synchronous rendezvous channels (`make`, `send`, `try_send`, `recv`, `try_recv`, `close`, `drain`) |
+| `std::sync::context` (`std::context`) | Go `context` | `background`, `with_cancel`, `with_deadline_ms`, `with_timeout_ms`, `with_value`, `cancel`, `err`, `is_done`, `value` |
+| `std::os::time` (`std::time`) | Go `time` / Rust `Duration` | `now_unix_secs`, `monotonic_ms`, `sleep_ms`, `Duration` (`from_secs`/`from_mins`/`from_hours`), UTC RFC 3339 `DateTime` (`from_unix_secs`, `to_unix_secs`, `format_rfc3339`, `parse_rfc3339`) |
 
 ### Core, Text & Data Formats
 

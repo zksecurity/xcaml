@@ -191,9 +191,12 @@ let compile_stdlib_module ~(opts : compile_options) ~(mod_name : string) ~(sourc
   in
   if front_diags <> [] then Error front_diags
   else
+    let normalized =
+      String.concat "__" (String.split_on_char '/' mod_name)
+    in
     compile_unit ~opts ~check_only:false ~emit_main_call:false ~test_mode:false
       ~extra_imports:Xcaml_lower.StringMap.empty
-      ~unit_name:("Xc_std__" ^ mod_name)
+      ~unit_name:("Xc_std__" ^ normalized)
       ~source_file ~source_text:src ~prog
 
 (** Compile a standalone single `.xc` file to a native binary (or check-only). *)

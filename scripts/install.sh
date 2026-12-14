@@ -74,12 +74,13 @@ git clone --depth 1 "https://github.com/$REPO.git" "$SRC_DIR"
 
 say "Building OCaml 5.5.2 compiler foundation (this takes ~2 minutes)..."
 (
-  cd "$SRC_DIR"
+  cd "$SRC_DIR/ocaml"
   ./configure --prefix="$TC_DIR"
   NPROC="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
   make -j"$NPROC"
   make install
-  make -C xcaml INSTALL="$TC_DIR"
+  cd "$SRC_DIR"
+  make INSTALL="$TC_DIR"
 )
 
 cp "$TC_DIR/bin/xcamlup" "$XCAML_HOME/bin/xcamlup"

@@ -20,12 +20,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent.parent
+ROOT = Path(__file__).resolve().parent.parent
 XCAML = ROOT / "_install" / "bin" / "xcaml"
 XCAMLC = ROOT / "_install" / "bin" / "xcamlc"
 XCAMLUP = ROOT / "_install" / "bin" / "xcamlup"
-SNAP_DIR = ROOT / "xcaml" / "tests" / "snapshots"
-TMP_ROOT = ROOT / "xcaml" / "tests" / "_tmp"
+SNAP_DIR = ROOT / "tests" / "snapshots"
+TMP_ROOT = ROOT / "tests" / "_tmp"
 
 UPDATE_SNAPSHOTS = "--update-snapshots" in sys.argv
 
@@ -1384,6 +1384,186 @@ fn main() {
         assert_eq(lines[2], "<b>A&\U0001f680</b>")
         assert_eq(lines[3], "<h1>&lt;XCaml&gt;</h1><ul><li>a</li><li>b&amp;c</li></ul>")
         assert_eq(lines[4], "<XCaml>")
+
+    print("\n=== 10. Hierarchical std::a::b Namespaces & Rust-Inspired Stdlib (Vec, HashSet, Deque, Heap, iter, bufio, sync, time) ===")
+
+    @test("stdlib: hierarchical nested imports (std::crypto::aes, std::encoding::json, std::collections::vec)")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_hierarchical_imports",
+            """
+            use std::crypto::sha256;
+            use std::encoding::json;
+            use std::collections::vec;
+            use std::core::option;
+            use std::text::fmt;
+
+            fn main() {
+                let v = vec::from_list([1, 2, 3]);
+                vec::push(v, 4);
+                let h = sha256::sha256_hex("abc");
+                let ok_j = match json::parse("{\\"ok\\":true}") {
+                    Ok(doc) => option::unwrap_or(option::and_then(json::get(doc, "ok"), json::as_bool), false),
+                    Err(_) => false,
+                };
+                println(fmt::sprintf("len=%d ok=%b h8=%s", [
+                    fmt::IntVal(vec::len(v)),
+                    fmt::BoolVal(ok_j),
+                    fmt::Str(rt::str_sub(h, 0, 8)),
+                ]));
+            }
+            """,
+        )
+        assert_eq(out.strip(), "len=4 ok=true h8=ba7816bf")
+
+    @test("stdlib: std::collections::{vec, hashset, deque, heap}")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_rust_collections",
+            """
+            use std::collections::vec;
+            use std::collections::hashset;
+            use std::collections::deque;
+            use std::collections::heap;
+            use std::collections::list;
+            use std::core::option;
+
+            fn main() {
+                let v = vec::with_capacity(2);
+                vec::push(v, 10);
+                vec::push(v, 20);
+                vec::push(v, 30);
+                vec::reverse(v);
+                let popped = option::unwrap_or(vec::pop(v), -1);
+                let vsum = vec::fold(vec::map(v, (x) => x * 2), 0, (a, x) => a + x);
+
+                let s1 = hashset::from_list([1, 2, 3, 2]);
+                let s2 = hashset::from_list([2, 3, 4]);
+                let inter = hashset::intersection(s1, s2);
+                let uni = hashset::union(s1, s2);
+                let diff = hashset::difference(s1, s2);
+
+                let d = deque::new();
+                deque::push_back(d, 2);
+                deque::push_front(d, 1);
+                deque::push_back(d, 3);
+                let df = option::unwrap_or(deque::pop_front(d), -1);
+                let db = option::unwrap_or(deque::pop_back(d), -1);
+
+                let h = heap::min_int_heap();
+                heap::push(h, 50);
+                heap::push(h, 10);
+                heap::push(h, 30);
+                heap::push(h, 20);
+                let sorted_h = heap::to_sorted_list(h);
+
+                println(int_to_string(popped) ++ "|" ++ int_to_string(vsum)
+                    ++ "|" ++ int_to_string(hashset::len(inter))
+                    ++ "|" ++ int_to_string(hashset::len(uni))
+                    ++ "|" ++ int_to_string(hashset::len(diff))
+                    ++ "|" ++ int_to_string(df) ++ "," ++ int_to_string(db)
+                    ++ "|" ++ int_to_string(list::length(sorted_h))
+                    ++ ":" ++ int_to_string(option::unwrap_or(list::head(sorted_h), -1)));
+            }
+            """,
+        )
+        assert_eq(out.strip(), "10|100|2|4|1|1,3|4:10")
+
+    @test("stdlib: std::core::{iter, option, result} Rust combinators")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_core_iter",
+            """
+            use std::core::iter;
+            use std::core::option;
+            use std::core::result;
+            use std::collections::list;
+
+            fn main() {
+                let chunks = iter::chunk([1, 2, 3, 4, 5], 2);
+                let wins = iter::windows([1, 2, 3, 4], 3);
+                let (evens, odds) = iter::partition([1, 2, 3, 4, 5], (n) => n % 2 == 0);
+                let scanned = iter::scan([1, 2, 3], 0, (acc, x) => (acc + x, acc + x));
+                let pos = option::unwrap_or(iter::position([10, 20, 30], (x) => x == 20), -1);
+                let z = option::zip(Some(1), Some(2));
+                let flat_opt = option::flatten(Some(Some(42)));
+                let flat_res = result::flatten(Ok(Ok(99)));
+                let tr = result::transpose(Ok(Some(7)));
+
+                println(int_to_string(list::length(chunks))
+                    ++ "|" ++ int_to_string(list::length(wins))
+                    ++ "|" ++ int_to_string(list::sum(evens)) ++ ":" ++ int_to_string(list::sum(odds))
+                    ++ "|" ++ int_to_string(list::sum(scanned))
+                    ++ "|" ++ int_to_string(pos)
+                    ++ "|" ++ bool_to_string(option::is_some(z))
+                    ++ "|" ++ int_to_string(option::unwrap_or(flat_opt, 0))
+                    ++ "|" ++ int_to_string(result::unwrap_or(flat_res, 0))
+                    ++ "|" ++ bool_to_string(option::is_some(tr)));
+            }
+            """,
+        )
+        assert_eq(out.strip(), "3|2|6:9|10|1|true|42|99|true")
+
+    @test("stdlib: std::io::bufio, std::sync (WaitGroup/Once/RwLock) & std::os::time (RFC 3339)")
+    def _():
+        out = compile_and_run_single(
+            "stdlib_bufio_sync_time",
+            """
+            use std::io::bufio;
+            use std::sync;
+            use std::os::time;
+            use std::collections::list;
+            use std::core::option;
+
+            fn main() {
+                let r = bufio::reader_from_string("alpha\\r\\nbeta\\ngamma\\n");
+                let l1 = option::unwrap_or(bufio::read_line(r), "");
+                let l2 = option::unwrap_or(bufio::read_line(r), "");
+                let words = bufio::scan_words("  one   two\\tthree\\nfour ");
+                let w = bufio::writer_new(16);
+                bufio::write_str(w, "hi:");
+                bufio::write_line(w, "xcaml");
+
+                // Multicore WaitGroup + Once + RwLock
+                let wg = sync::wg_new();
+                let once = sync::once_new();
+                let init_count = sync::atomic_new(0);
+                let rw = sync::rwlock_new(0);
+                sync::wg_add(wg, 2);
+                let d1 = sync::spawn(() => {
+                    sync::once_call(once, () => { let _ = sync::atomic_fetch_add(init_count, 1); () });
+                    let _ = sync::rwlock_write(rw, (cur) => (cur + 10, ()));
+                    sync::wg_done(wg);
+                    ()
+                });
+                let d2 = sync::spawn(() => {
+                    sync::once_call(once, () => { let _ = sync::atomic_fetch_add(init_count, 1); () });
+                    let _ = sync::rwlock_write(rw, (cur) => (cur + 32, ()));
+                    sync::wg_done(wg);
+                    ()
+                });
+                sync::wg_wait(wg);
+                let _ = sync::join(d1);
+                let _ = sync::join(d2);
+                let final_rw = sync::rwlock_read(rw, (v) => v);
+
+                // RFC 3339 DateTime & leap year round-trip
+                let dt_str = match time::parse_rfc3339("2024-02-29T12:34:56Z") {
+                    Ok(dt) => time::format_rfc3339(time::from_unix_secs(time::to_unix_secs(dt))),
+                    Err(e) => "ERR:" ++ e,
+                };
+
+                println(l1 ++ "," ++ l2
+                    ++ "|" ++ int_to_string(list::length(words))
+                    ++ "|" ++ bufio::flush_to_string(w)
+                    ++ "|" ++ int_to_string(sync::atomic_get(init_count))
+                    ++ "|" ++ int_to_string(final_rw)
+                    ++ "|" ++ bool_to_string(time::is_leap_year(2024) && !time::is_leap_year(1900))
+                    ++ "|" ++ dt_str);
+            }
+            """,
+        )
+        assert_eq(out.strip(), "alpha,beta|4|hi:xcaml\n|1|42|true|2024-02-29T12:34:56Z")
 
     print(f"\nSummary: {passed} passed, {failed} failed")
     sys.exit(1 if failed else 0)

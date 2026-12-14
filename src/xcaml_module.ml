@@ -45,16 +45,25 @@ type module_unit = {
   mod_imports : Xcaml_lower.import_binding StringMap.t;
 }
 
-let known_std_modules =
-  StringSet.of_list [
-    "option"; "result"; "list"; "math"; "string"; "path"; "json"; "encoding";
-    "convert"; "io"; "fs"; "env"; "time"; "process"; "net";
-    "collections"; "sync"; "testing";
-    "bytes"; "hash"; "crypto"; "rand"; "url"; "http"; "csv"; "regex";
-    "flag"; "fmt"; "log"; "sort";
-    "compress"; "archive"; "aes"; "chacha"; "chan"; "context";
-    "utf8"; "html"; "template"
-  ]
+let resolve_std_import (rest : string list) loc full_segs =
+  match Xcaml_lower.resolve_std_module rest with
+  | Some unit_name ->
+      let default_bind = List.hd (List.rev rest) in
+      Ok (`StdMod (unit_name, default_bind))
+  | None ->
+      begin match List.rev rest with
+      | item :: rev_parent when rev_parent <> [] ->
+          let parent = List.rev rev_parent in
+          begin match Xcaml_lower.resolve_std_module parent with
+          | Some unit_name -> Ok (`StdItem (unit_name, item))
+          | None ->
+              Error (Xcaml_diag.unresolved_import_error ~loc ~path:(String.concat "::" full_segs)
+                       ~reason:(Printf.sprintf "unknown standard library module 'std::%s'" (String.concat "::" parent)))
+          end
+      | _ ->
+          Error (Xcaml_diag.unresolved_import_error ~loc ~path:(String.concat "::" full_segs)
+                   ~reason:(Printf.sprintf "unknown standard library module 'std::%s'" (String.concat "::" rest)))
+      end
 
 (* ====================================================================== *)
 (* Simple, deterministic xcaml.toml parser                                *)
@@ -384,18 +393,7 @@ let load_project_modules ~src_dir : (module_unit list, Xcaml_diag.t list) result
           | Item_use u ->
               let resolve_crate_or_std segs loc =
                 match segs with
-                | "std" :: [m] ->
-                    if StringSet.mem m known_std_modules then
-                      Ok (`StdMod m)
-                    else
-                      Error (Xcaml_diag.unresolved_import_error ~loc ~path:(key_of_mod_path segs)
-                               ~reason:(Printf.sprintf "unknown standard library module 'std::%s'" m))
-                | "std" :: m :: [item] ->
-                    if StringSet.mem m known_std_modules then
-                      Ok (`StdItem (m, item))
-                    else
-                      Error (Xcaml_diag.unresolved_import_error ~loc ~path:(key_of_mod_path segs)
-                               ~reason:(Printf.sprintf "unknown standard library module 'std::%s'" m))
+                | "std" :: rest -> resolve_std_import rest loc segs
                 | "crate" :: [] ->
                     (* `use crate::{A, b};` refers to `src/lib.xc` (Cargo convention) *)
                     if StringSet.mem "crate::lib" mod_set then
@@ -433,12 +431,12 @@ let load_project_modules ~src_dir : (module_unit list, Xcaml_diag.t list) result
                   let segs = List.map (fun s -> s.txt) p.path_segments in
                   begin match resolve_crate_or_std segs p.path_loc with
                   | Error d -> all_diags := d :: !all_diags
-                  | Ok (`StdMod m) ->
-                      let bind = match alias_opt with Some a -> a.txt | None -> m in
-                      imports := StringMap.add bind (Xcaml_lower.Imp_module ("Xc_std__" ^ m)) !imports
-                  | Ok (`StdItem (m, item)) ->
+                  | Ok (`StdMod (unit_name, default_bind)) ->
+                      let bind = match alias_opt with Some a -> a.txt | None -> default_bind in
+                      imports := StringMap.add bind (Xcaml_lower.Imp_module unit_name) !imports
+                  | Ok (`StdItem (unit_name, item)) ->
                       let bind = match alias_opt with Some a -> a.txt | None -> item in
-                      imports := StringMap.add bind (Xcaml_lower.Imp_item ("Xc_std__" ^ m, item)) !imports
+                      imports := StringMap.add bind (Xcaml_lower.Imp_item (unit_name, item)) !imports
                   | Ok (`CrateMod target_mp) ->
                       let last = List.hd (List.rev target_mp) in
                       let bind = match alias_opt with Some a -> a.txt | None -> last in
@@ -467,9 +465,9 @@ let load_project_modules ~src_dir : (module_unit list, Xcaml_diag.t list) result
                   let segs = List.map (fun s -> s.txt) p.path_segments in
                   begin match resolve_crate_or_std segs p.path_loc with
                   | Error d -> all_diags := d :: !all_diags
-                  | Ok (`StdMod m) ->
+                  | Ok (`StdMod (unit_name, _)) ->
                       List.iter (fun n ->
-                        imports := StringMap.add n.txt (Xcaml_lower.Imp_item ("Xc_std__" ^ m, n.txt)) !imports
+                        imports := StringMap.add n.txt (Xcaml_lower.Imp_item (unit_name, n.txt)) !imports
                       ) names
                   | Ok (`CrateMod target_mp) ->
                       deps := (target_mp, p.path_loc) :: !deps;
@@ -573,8 +571,7 @@ let resolve_standalone_imports
     | Item_use u ->
         let resolve_crate_or_std segs loc =
           match segs with
-          | "std" :: [m] when StringSet.mem m known_std_modules -> Ok (`StdMod m)
-          | "std" :: m :: [item] when StringSet.mem m known_std_modules -> Ok (`StdItem (m, item))
+          | "std" :: rest -> resolve_std_import rest loc segs
           | "crate" :: [] when StringSet.mem "crate::lib" mod_set -> Ok (`CrateMod ["crate"; "lib"])
           | "crate" :: _ ->
               let full_key = key_of_mod_path segs in
@@ -601,12 +598,12 @@ let resolve_standalone_imports
             let segs = List.map (fun s -> s.txt) p.path_segments in
             begin match resolve_crate_or_std segs p.path_loc with
             | Error d -> diags := d :: !diags
-            | Ok (`StdMod m) ->
-                let bind = match alias_opt with Some a -> a.txt | None -> m in
-                imports := StringMap.add bind (Xcaml_lower.Imp_module ("Xc_std__" ^ m)) !imports
-            | Ok (`StdItem (m, item)) ->
+            | Ok (`StdMod (unit_name, default_bind)) ->
+                let bind = match alias_opt with Some a -> a.txt | None -> default_bind in
+                imports := StringMap.add bind (Xcaml_lower.Imp_module unit_name) !imports
+            | Ok (`StdItem (unit_name, item)) ->
                 let bind = match alias_opt with Some a -> a.txt | None -> item in
-                imports := StringMap.add bind (Xcaml_lower.Imp_item ("Xc_std__" ^ m, item)) !imports
+                imports := StringMap.add bind (Xcaml_lower.Imp_item (unit_name, item)) !imports
             | Ok (`CrateMod target_mp) ->
                 let last = List.hd (List.rev target_mp) in
                 let bind = match alias_opt with Some a -> a.txt | None -> last in
@@ -632,9 +629,9 @@ let resolve_standalone_imports
             let segs = List.map (fun s -> s.txt) p.path_segments in
             begin match resolve_crate_or_std segs p.path_loc with
             | Error d -> diags := d :: !diags
-            | Ok (`StdMod m) ->
+            | Ok (`StdMod (unit_name, _)) ->
                 List.iter (fun n ->
-                  imports := StringMap.add n.txt (Xcaml_lower.Imp_item ("Xc_std__" ^ m, n.txt)) !imports
+                  imports := StringMap.add n.txt (Xcaml_lower.Imp_item (unit_name, n.txt)) !imports
                 ) names
             | Ok (`CrateMod target_mp) ->
                 let target_key = key_of_mod_path target_mp in

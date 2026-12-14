@@ -108,12 +108,131 @@ let mkloc_lid lid loc : Longident.t Location.loc =
 let mkloc_str s loc : string Location.loc =
   { Location.txt = s; loc }
 
+(** Canonical Go + Rust hierarchical stdlib registry.
+    Maps `std::...` path segments (after `"std"`) to their compiled OCaml unit
+    name (`Xc_std__<cat>__<mod>`). Both full hierarchical paths
+    (e.g. `std::crypto::aes`, `std::encoding::json`, `std::collections::vec`)
+    and ergonomic top-level aliases (`std::aes`, `std::json`, `std::list`)
+    resolve deterministically to the same native compilation unit. *)
+let std_module_map : string StringMap.t =
+  let entries = [
+    (* core *)
+    ("core::option", "Xc_std__core__option");
+    ("option", "Xc_std__core__option");
+    ("core::result", "Xc_std__core__result");
+    ("result", "Xc_std__core__result");
+    ("core::convert", "Xc_std__core__convert");
+    ("convert", "Xc_std__core__convert");
+    ("core::iter", "Xc_std__core__iter");
+    ("iter", "Xc_std__core__iter");
+    (* collections *)
+    ("collections::list", "Xc_std__collections__list");
+    ("list", "Xc_std__collections__list");
+    ("collections::hashmap", "Xc_std__collections__hashmap");
+    ("collections", "Xc_std__collections__hashmap");
+    ("collections::vec", "Xc_std__collections__vec");
+    ("vec", "Xc_std__collections__vec");
+    ("collections::hashset", "Xc_std__collections__hashset");
+    ("hashset", "Xc_std__collections__hashset");
+    ("collections::deque", "Xc_std__collections__deque");
+    ("deque", "Xc_std__collections__deque");
+    ("collections::heap", "Xc_std__collections__heap");
+    ("heap", "Xc_std__collections__heap");
+    (* text *)
+    ("text::string", "Xc_std__text__string");
+    ("string", "Xc_std__text__string");
+    ("text::fmt", "Xc_std__text__fmt");
+    ("fmt", "Xc_std__text__fmt");
+    ("text::regex", "Xc_std__text__regex");
+    ("regex", "Xc_std__text__regex");
+    ("text::template", "Xc_std__text__template");
+    ("template", "Xc_std__text__template");
+    ("text::utf8", "Xc_std__text__utf8");
+    ("utf8", "Xc_std__text__utf8");
+    ("text::html", "Xc_std__text__html");
+    ("html", "Xc_std__text__html");
+    (* io *)
+    ("io::io", "Xc_std__io__io");
+    ("io", "Xc_std__io__io");
+    ("io::bufio", "Xc_std__io__bufio");
+    ("bufio", "Xc_std__io__bufio");
+    ("io::fs", "Xc_std__io__fs");
+    ("fs", "Xc_std__io__fs");
+    ("io::path", "Xc_std__io__path");
+    ("path", "Xc_std__io__path");
+    (* os *)
+    ("os::env", "Xc_std__os__env");
+    ("env", "Xc_std__os__env");
+    ("os::process", "Xc_std__os__process");
+    ("process", "Xc_std__os__process");
+    ("os::flag", "Xc_std__os__flag");
+    ("flag", "Xc_std__os__flag");
+    ("os::log", "Xc_std__os__log");
+    ("log", "Xc_std__os__log");
+    ("os::time", "Xc_std__os__time");
+    ("time", "Xc_std__os__time");
+    (* sync *)
+    ("sync::sync", "Xc_std__sync__sync");
+    ("sync", "Xc_std__sync__sync");
+    ("sync::chan", "Xc_std__sync__chan");
+    ("chan", "Xc_std__sync__chan");
+    ("sync::context", "Xc_std__sync__context");
+    ("context", "Xc_std__sync__context");
+    (* net *)
+    ("net::tcp", "Xc_std__net__tcp");
+    ("net", "Xc_std__net__tcp");
+    ("net::http", "Xc_std__net__http");
+    ("http", "Xc_std__net__http");
+    ("net::url", "Xc_std__net__url");
+    ("url", "Xc_std__net__url");
+    (* encoding *)
+    ("encoding::bytes", "Xc_std__encoding__bytes");
+    ("bytes", "Xc_std__encoding__bytes");
+    ("encoding::codec", "Xc_std__encoding__codec");
+    ("encoding", "Xc_std__encoding__codec");
+    ("encoding::json", "Xc_std__encoding__json");
+    ("json", "Xc_std__encoding__json");
+    ("encoding::csv", "Xc_std__encoding__csv");
+    ("csv", "Xc_std__encoding__csv");
+    (* compress & archive *)
+    ("compress::compress", "Xc_std__compress__compress");
+    ("compress", "Xc_std__compress__compress");
+    ("archive::archive", "Xc_std__archive__archive");
+    ("archive", "Xc_std__archive__archive");
+    (* crypto *)
+    ("crypto::sha256", "Xc_std__crypto__sha256");
+    ("crypto", "Xc_std__crypto__sha256");
+    ("crypto::aes", "Xc_std__crypto__aes");
+    ("aes", "Xc_std__crypto__aes");
+    ("crypto::chacha", "Xc_std__crypto__chacha");
+    ("chacha", "Xc_std__crypto__chacha");
+    ("crypto::hash", "Xc_std__crypto__hash");
+    ("hash", "Xc_std__crypto__hash");
+    (* math *)
+    ("math::math", "Xc_std__math__math");
+    ("math", "Xc_std__math__math");
+    ("math::rand", "Xc_std__math__rand");
+    ("rand", "Xc_std__math__rand");
+    ("math::sort", "Xc_std__math__sort");
+    ("sort", "Xc_std__math__sort");
+    (* testing *)
+    ("testing::testing", "Xc_std__testing__testing");
+    ("testing", "Xc_std__testing__testing");
+  ] in
+  List.fold_left (fun m (k, v) -> StringMap.add k v m) StringMap.empty entries
+
+let resolve_std_module (segs_after_std : string list) : string option =
+  StringMap.find_opt (String.concat "::" segs_after_std) std_module_map
+
 let ocaml_module_name_of_crate_path (segs : string list) : string =
   match segs with
   | "crate" :: rest ->
       "Xc_crate__" ^ String.concat "__" rest
   | "std" :: rest ->
-      "Xc_std__" ^ String.concat "__" rest
+      begin match resolve_std_module rest with
+      | Some unit_name -> unit_name
+      | None -> "Xc_std__" ^ String.concat "__" rest
+      end
   | "rt" :: _ ->
       "Xcaml_prelude.Xc_rt"
   | rest ->
@@ -129,22 +248,38 @@ let build_import_map (items : top_item list) : import_binding StringMap.t =
         begin match u.use_kind with
         | Use_path (p, alias_opt) ->
             let segs = List.map (fun s -> s.txt) p.path_segments in
-            begin match List.rev segs with
-            | [] -> acc
-            | last :: rev_prefix ->
-                let prefix = List.rev rev_prefix in
-                let bind_name = match alias_opt with Some a -> a.txt | None -> last in
-                (* Determine if `last` is an item inside a module or a module itself:
-                   - If `last` is PascalCase (type/ctor), it's always an item in `prefix`.
-                   - If `prefix` is ["std"] or ["crate"], `last` is a module (e.g. `use std::list;`, `use crate::account;`).
-                   - For deeper `crate::crypto::hash`, `hash` is a module unless alias/item imported via group or PascalCase.
-                     Wait: `use crate::account::withdraw;` (lowercase item in module) vs `use crate::crypto::hash;` (submodule)!
-                     We can disambiguate cleanly using the filesystem in `Xcaml_module`, or pass resolved module paths!
-                     Default fallback here when lowering standalone: if `is_upper_ident last`, treat as item in `prefix`; else module. *)
-                if is_upper_ident last && prefix <> [] then
-                  StringMap.add bind_name (Imp_item (ocaml_module_name_of_crate_path prefix, last)) acc
-                else
-                  StringMap.add bind_name (Imp_module (ocaml_module_name_of_crate_path segs)) acc
+            begin match segs with
+            | "std" :: rest ->
+                begin match resolve_std_module rest with
+                | Some unit_name ->
+                    let last = List.hd (List.rev rest) in
+                    let bind_name = match alias_opt with Some a -> a.txt | None -> last in
+                    StringMap.add bind_name (Imp_module unit_name) acc
+                | None ->
+                    begin match List.rev rest with
+                    | item_name :: rev_parent when rev_parent <> [] ->
+                        let parent = List.rev rev_parent in
+                        let bind_name = match alias_opt with Some a -> a.txt | None -> item_name in
+                        let unit_name =
+                          match resolve_std_module parent with
+                          | Some u -> u
+                          | None -> "Xc_std__" ^ String.concat "__" parent
+                        in
+                        StringMap.add bind_name (Imp_item (unit_name, item_name)) acc
+                    | _ -> acc
+                    end
+                end
+            | _ ->
+                begin match List.rev segs with
+                | [] -> acc
+                | last :: rev_prefix ->
+                    let prefix = List.rev rev_prefix in
+                    let bind_name = match alias_opt with Some a -> a.txt | None -> last in
+                    if is_upper_ident last && prefix <> [] then
+                      StringMap.add bind_name (Imp_item (ocaml_module_name_of_crate_path prefix, last)) acc
+                    else
+                      StringMap.add bind_name (Imp_module (ocaml_module_name_of_crate_path segs)) acc
+                end
             end
         | Use_group (p, names) ->
             let segs = List.map (fun s -> s.txt) p.path_segments in

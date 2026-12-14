@@ -13,21 +13,19 @@ jobs:
 
       - name: Configure and build OCaml 5.5.2 compiler foundation
         run: |
-          ./configure --prefix="$(pwd)/_install" --enable-ocamltest
-          make -j"$(nproc)"
-          make install
+          (cd ocaml && ./configure --prefix="$(pwd)/../_install" --enable-ocamltest && make -j"$(nproc)" && make install)
 
-      - name: Build XCaml compiler, prelude, and CLI
-        run: make -C xcaml
+      - name: Build XCaml compiler, prelude, stdlib, and CLI
+        run: make
 
-      - name: Run XCaml test suite (parser, typing, snapshots, e2e, CLI)
-        run: make -C xcaml test
+      - name: Run XCaml test suite (parser, typing, snapshots, stdlib, e2e, CLI)
+        run: make test
 
       - name: Run upstream OCaml regression suites
         run: |
-          make -j"$(nproc)" ocamltest
-          make -C testsuite one DIR=tests/basic
-          make -C testsuite one DIR=tests/effects
-          make -C testsuite one DIR=tests/compiler-libs
-          make -C testsuite one DIR=tests/ast-invariants
-          make -C testsuite one DIR=tests/typing-misc
+          make -C ocaml -j"$(nproc)" ocamltest
+          make -C ocaml/testsuite one DIR=tests/basic
+          make -C ocaml/testsuite one DIR=tests/effects
+          make -C ocaml/testsuite one DIR=tests/compiler-libs
+          make -C ocaml/testsuite one DIR=tests/ast-invariants
+          make -C ocaml/testsuite one DIR=tests/typing-misc

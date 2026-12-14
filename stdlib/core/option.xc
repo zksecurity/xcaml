@@ -62,3 +62,50 @@ pub fn to_result<T, E>(o: Option<T>, err: E) -> Result<T, E> {
         None => Err(err),
     }
 }
+
+pub fn map_or<T, U>(opt: Option<T>, default: U, f: fn(T) -> U) -> U {
+    match opt {
+        Some(v) => f(v),
+        None => default,
+    }
+}
+
+pub fn map_or_else<T, U>(opt: Option<T>, default_fn: fn() -> U, f: fn(T) -> U) -> U {
+    match opt {
+        Some(v) => f(v),
+        None => default_fn(),
+    }
+}
+
+pub fn ok_or<T, E>(opt: Option<T>, err: E) -> Result<T, E> {
+    to_result(opt, err)
+}
+
+pub fn ok_or_else<T, E>(opt: Option<T>, err_fn: fn() -> E) -> Result<T, E> {
+    match opt {
+        Some(v) => Ok(v),
+        None => Err(err_fn()),
+    }
+}
+
+pub fn zip<A, B>(a: Option<A>, b: Option<B>) -> Option<(A, B)> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some((x, y)),
+        _ => None,
+    }
+}
+
+pub fn flatten<T>(opt: Option<Option<T>>) -> Option<T> {
+    match opt {
+        Some(inner) => inner,
+        None => None,
+    }
+}
+
+pub fn xor<T>(a: Option<T>, b: Option<T>) -> Option<T> {
+    match (a, b) {
+        (Some(x), None) => Some(x),
+        (None, Some(y)) => Some(y),
+        _ => None,
+    }
+}

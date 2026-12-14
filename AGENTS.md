@@ -6,34 +6,45 @@ This document is the persistent reference for coding agents and engineers workin
 
 ```text
 /home/dev/xcaml/
-├── (upstream OCaml 5.5.2 compiler tree: parsing/, typing/, lambda/, middle_end/, asmcomp/, driver/, runtime/, stdlib/, testsuite/, ...)
-├── xcaml/
-│   ├── Makefile                # Builds xcaml_prelude, stdlib/*.xc -> xcaml_std.cmxa, xcamlc, xcaml, xcamlup, tests
-│   ├── runtime/
-│   │   └── xcaml_prelude.ml    # Tier-1 minimal runtime (__xc_0..__xc_12, Result, Option, Xc_rt OS primitives)
-│   ├── stdlib/
-│   │   └── *.xc                # Tier-2 batteries-included stdlib written in XCaml (39 std::* modules)
-│   ├── src/
-│   │   ├── xcaml_ast.ml        # XCaml surface AST with exact Location.t spans
-│   │   ├── xcaml_lexer.ml      # Hand-written UTF-8/ASCII lexer with precise spans & recovery
-│   │   ├── xcaml_parser.ml     # Recursive-descent + Pratt parser with error recovery
-│   │   ├── xcaml_provenance.ml # Constraint provenance & definition-span index for diagnostics
-│   │   ├── xcaml_diag.ml       # Structured diagnostics (codes, MultiSpan, notes, fixes, JSON, TTY)
-│   │   ├── xcaml_type_print.ml # Pretty-prints OCaml Types.type_expr in XCaml syntax
-│   │   ├── xcaml_lower.ml      # Lowers Xcaml_ast -> OCaml 5.5.2 Parsetree + Tarjan SCC auto-rec
-│   │   ├── xcaml_module.ml     # Directory-based module discovery, xcaml.toml, dep graph, pub visibility
-│   │   ├── xcaml_compiler.ml   # In-process driver calling OCaml Typemod + Optcompile + Asmlink
-│   │   ├── xcaml_query.ml      # Semantic queries over Typedtree (type-of, symbols)
-│   │   ├── xcaml_fmt.ml        # Canonical comment-preserving source formatter for .xc files
-│   │   ├── xcaml_lint.ml       # Clippy-style lints (L0001-L0008) & auto-fix engine
-│   │   ├── xcaml_cli.ml        # Unified `xcaml` CLI (new, build, run, check, test, fmt, lint, fix, explain, ...)
-│   │   └── xcamlup_main.ml     # Rustup-style toolchain manager (`xcamlup`)
-│   └── tests/                  # Parser, typecheck, diagnostic snapshot, stdlib, e2e native, and CLI tests
+├── Makefile                    # Builds OCaml backend (`make ocaml`), XCaml compiler, 45-module stdlib, CLI, tests
+├── src/
+│   ├── xcaml_ast.ml            # XCaml surface AST with exact Location.t spans
+│   ├── xcaml_lexer.ml          # Hand-written UTF-8/ASCII lexer with precise spans & recovery
+│   ├── xcaml_parser.ml         # Recursive-descent + Pratt parser with error recovery
+│   ├── xcaml_provenance.ml     # Constraint provenance & definition-span index for diagnostics
+│   ├── xcaml_diag.ml           # Structured diagnostics (codes, MultiSpan, notes, fixes, JSON, TTY)
+│   ├── xcaml_type_print.ml     # Pretty-prints OCaml Types.type_expr in XCaml syntax
+│   ├── xcaml_lower.ml          # Lowers Xcaml_ast -> OCaml 5.5.2 Parsetree + Tarjan SCC + std::* registry
+│   ├── xcaml_module.ml         # Directory-based module discovery, xcaml.toml, dep graph, pub visibility
+│   ├── xcaml_compiler.ml       # In-process driver calling OCaml Typemod + Optcompile + Asmlink
+│   ├── xcaml_query.ml          # Semantic queries over Typedtree (type-of, symbols)
+│   ├── xcaml_fmt.ml            # Canonical comment-preserving source formatter for .xc files
+│   ├── xcaml_lint.ml           # Clippy-style lints (L0001-L0008) & auto-fix engine
+│   ├── xcaml_cli.ml            # Unified `xcaml` CLI (new, build, run, check, test, fmt, lint, fix, explain, ...)
+│   └── xcamlup_main.ml         # Rustup-style toolchain manager (`xcamlup`)
+├── runtime/
+│   └── xcaml_prelude.ml        # Tier-1 minimal runtime (__xc_0..__xc_12, Result, Option, Xc_rt OS primitives)
+├── stdlib/                     # Tier-2 batteries-included Go + Rust stdlib written in pure XCaml (45 modules)
+│   ├── core/                   # option.xc, result.xc, convert.xc, iter.xc
+│   ├── collections/            # list.xc, vec.xc, hashmap.xc, hashset.xc, deque.xc, heap.xc
+│   ├── text/                   # string.xc, fmt.xc, regex.xc, template.xc, utf8.xc, html.xc
+│   ├── io/                     # io.xc, bufio.xc, fs.xc, path.xc
+│   ├── os/                     # env.xc, process.xc, flag.xc, log.xc, time.xc
+│   ├── sync/                   # sync.xc (Domain/Atomic/Mutex/WaitGroup/Once/RwLock), chan.xc, context.xc
+│   ├── net/                    # tcp.xc, http.xc, url.xc
+│   ├── encoding/               # bytes.xc, codec.xc, json.xc, csv.xc
+│   ├── compress/               # compress.xc (DEFLATE, ZLIB, GZIP)
+│   ├── archive/                # archive.xc (TAR, ZIP)
+│   ├── crypto/                 # sha256.xc, aes.xc, chacha.xc, hash.xc
+│   ├── math/                   # math.xc, rand.xc, sort.xc
+│   └── testing/                # testing.xc
+├── tests/                      # Parser, typecheck, diagnostic snapshot, stdlib, e2e native, and CLI tests
 ├── book/                       # The XCaml Programming Language Book (mdBook-compatible Markdown chapters)
 ├── website/                    # Landing page (index.html) & generated web book reader (book/index.html)
 ├── scripts/                    # Installer (install.sh) & web book generator (build_book_html.py)
 ├── docs/                       # Architecture, design, language spec, diagnostics, upstream, RFCs
 ├── examples/                   # End-to-end runnable XCaml example projects
+├── ocaml/                      # Forked upstream OCaml 5.5.2 compiler backend (full git history preserved)
 ├── README.md
 ├── AGENTS.md
 └── ROADMAP.md
@@ -41,44 +52,37 @@ This document is the persistent reference for coding agents and engineers workin
 
 ## Build & Test Commands
 
-### 1. Build Upstream OCaml 5.5.2 Foundation (once, or after editing upstream `typing/`/`parsing/`/`driver/`)
+### 1. Build Upstream OCaml 5.5.2 Backend (once, or after editing `ocaml/typing/` / `ocaml/asmcomp/`)
 
 ```bash
-./configure --prefix="$(pwd)/_install"
-make -j"$(nproc)"
-make install
+make ocaml
 ```
 
-### 2. Build XCaml Toolchain (`xcaml`, `xcamlc`, `xcaml_prelude`)
+### 2. Build XCaml Toolchain (`xcaml`, `xcamlc`, `xcamlup`, prelude & 45-module `stdlib`)
 
 ```bash
-make -C xcaml
+make
 ```
 
-This builds native binaries linked directly against the fork's `compilerlibs/ocamlcommon.cmxa` and `compilerlibs/ocamloptcomp.cmxa`, and installs them into `_install/bin/xcaml` and `_install/bin/xcamlc` (with prelude in `_install/lib/xcaml/`).
+This builds native binaries linked directly against the fork's `compilerlibs/ocamlcommon.cmxa` and `compilerlibs/ocamloptcomp.cmxa`, compiles all 45 `stdlib/<category>/*.xc` modules into `xcaml_std.cmxa`, and installs them into `_install/bin/` and `_install/lib/xcaml/`.
 
 ### 3. Run XCaml Test Suite
 
 ```bash
-make -C xcaml test
+make test
 ```
 
 Runs:
 - Lexer & parser unit tests (including syntax error recovery)
 - Positive & negative type-checking tests (including arity mismatch, type mismatch, private visibility, exhaustiveness)
 - Diagnostic snapshot tests (both human-readable multi-span rendering and JSON schema)
-- End-to-end native compilation & execution tests
-- Unified CLI integration tests (`new`, `build`, `run`, `check`, `test`, `fmt`, `explain`, `type-of`, `symbols`)
+- End-to-end native compilation & stdlib vector tests (48 tests)
+- Unified CLI integration tests (`new`, `build`, `run`, `check`, `test`, `fmt`, `lint`, `fix`, `explain`, `type-of`, `symbols`, `xcamlup`)
 
 ### 4. Run Upstream OCaml Regression Tests
 
 ```bash
-# Build ocamltest if needed (or configure with --enable-ocamltest)
-make -C testsuite one DIR=tests/basic
-make -C testsuite one DIR=tests/effects
-make -C testsuite one DIR=tests/typing-misc
-make -C testsuite one DIR=tests/compiler-libs
-make -C testsuite one DIR=tests/ast-invariants
+make test-ocaml
 ```
 
 ## Key Architectural Invariants

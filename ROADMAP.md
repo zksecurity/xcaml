@@ -66,7 +66,7 @@ This roadmap tracks progress against the bootstrap milestones defined for XCaml.
 
 ## Milestone 5 — Ecosystem (In Progress)
 
-- [x] Batteries-included `std::*` standard library written in XCaml itself (`xcaml/stdlib/*.xc`, **39 modules**: `option`, `result`, `list`, `string`, `bytes`, `math`, `convert`, `path`, `encoding`, `crypto`, `aes`, `chacha`, `compress`, `archive`, `hash`, `rand`, `sort`, `json`, `csv`, `regex`, `url`, `http`, `utf8`, `html`, `template`, `collections`, `flag`, `fmt`, `log`, `io`, `fs`, `env`, `time`, `process`, `net`, `sync`, `chan`, `context`, `testing`; RFC 0005)
+- [x] Batteries-included `std::*` standard library written in pure XCaml (`stdlib/<category>/*.xc`, **45 hierarchical modules** across 13 Go & Rust–inspired namespaces: `core/{option,result,convert,iter}`, `collections/{list,vec,hashmap,hashset,deque,heap}`, `crypto/{sha256,aes,chacha,hash}`, `encoding/{json,csv,codec,bytes}`, `compress`, `archive`, `net/{tcp,http,url}`, `text/{string,fmt,regex,template,utf8,html}`, `io/{io,bufio,fs,path}`, `os/{env,process,flag,log,time}`, `sync/{sync,chan,context}`, `math/{math,rand,sort}`, `testing`; RFC 0005)
 - [ ] Dependency resolution & `xcaml.lock` (reusing opam/0install solver infrastructure)
 - [ ] OCaml library FFI/interoperability bridge
 - [ ] Language Server (`xcaml lsp`) with hover, completion, go-to-definition, references, inlay hints

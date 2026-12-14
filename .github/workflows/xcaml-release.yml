@@ -18,15 +18,13 @@ jobs:
       - name: Build OCaml 5.5.2 foundation & XCaml toolchain
         run: |
           PREFIX="$(pwd)/_release/xcaml-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu"
-          ./configure --prefix="$PREFIX"
-          make -j"$(nproc)"
-          make install
-          make -C xcaml INSTALL="$PREFIX"
+          (cd ocaml && ./configure --prefix="$PREFIX" && make -j"$(nproc)" && make install)
+          make INSTALL="$PREFIX"
 
       - name: Run XCaml test suite
         run: |
           PREFIX="$(pwd)/_release/xcaml-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu"
-          make -C xcaml test INSTALL="$PREFIX"
+          make test INSTALL="$PREFIX"
 
       - name: Package portable release tarball
         run: |

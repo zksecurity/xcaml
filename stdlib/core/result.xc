@@ -62,3 +62,43 @@ pub fn to_option<T, E>(r: Result<T, E>) -> Option<T> {
         Err(_) => None,
     }
 }
+
+pub fn map_or<T, E, U>(res: Result<T, E>, default: U, f: fn(T) -> U) -> U {
+    match res {
+        Ok(v) => f(v),
+        Err(_) => default,
+    }
+}
+
+pub fn map_or_else<T, E, U>(res: Result<T, E>, err_fn: fn(E) -> U, ok_fn: fn(T) -> U) -> U {
+    match res {
+        Ok(v) => ok_fn(v),
+        Err(e) => err_fn(e),
+    }
+}
+
+pub fn flatten<T, E>(res: Result<Result<T, E>, E>) -> Result<T, E> {
+    match res {
+        Ok(inner) => inner,
+        Err(e) => Err(e),
+    }
+}
+
+pub fn ok<T, E>(res: Result<T, E>) -> Option<T> {
+    to_option(res)
+}
+
+pub fn err<T, E>(res: Result<T, E>) -> Option<E> {
+    match res {
+        Ok(_) => None,
+        Err(e) => Some(e),
+    }
+}
+
+pub fn transpose<T, E>(res: Result<Option<T>, E>) -> Option<Result<T, E>> {
+    match res {
+        Ok(Some(v)) => Some(Ok(v)),
+        Ok(None) => None,
+        Err(e) => Some(Err(e)),
+    }
+}
